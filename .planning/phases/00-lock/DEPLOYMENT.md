@@ -15,6 +15,68 @@
 
 Both contracts are publicly verified on Mantle Explorer with source code and exact-match bytecode (Solc 0.8.24, OpenZeppelin Contracts v5.0.2). Owner of both contracts is the deployer EOA `0x0C837aDA52E8Dd4b16Ae39D864FD5eEB82B80b21` per locked decision D-08.
 
+> **Phase 5 cites the Phase 1 SourceRegistry row only** — `0x9D23f4b25442D6FBA4529a3FD1F1b3B5B9e3F090` (the extended ABI: `invalidateSignal`, `signalAt`, typed `SignalDecoded`). The Phase 0 skeleton `0x97a724ca…` is **superseded — do not cite** (D-31). The `FollowRegistry` row is **unchanged** (Phase 0, D-31).
+
+## Phase 1 — live source agent (Mantle Sepolia, chain ID 5003)
+
+Phase 1 took the source agent live: the extended `SourceRegistry` was redeployed + verified (row above), the agent's **ERC-8004 identity was minted live**, the trading **venue + mock tokens + pools** were deployed, and the **first live `recordSignal → swap` pair** landed end-to-end on the seeded venue.
+
+### ERC-8004 identity (minted live)
+
+| Field | Value |
+|---|---|
+| IdentityRegistry (canonical, DEC-004) | [`0x8004A818BFB912233c491871b3d84c89A494BD9e`](https://sepolia.mantlescan.xyz/address/0x8004A818BFB912233c491871b3d84c89A494BD9e) |
+| **Minted `agentId`** | **147** (captured from the mint event — **not** 1, per RESEARCH Pitfall 6) |
+| `ownerOf(147)` | operator EOA `0xd813506F6F8a646154964C625f893C5059db5304` |
+| `tokenURI(147)` → AGENT_URI (resolves) | https://raw.githubusercontent.com/Chimdalu-Ofoegbu/sequa-agent/main/agentURI.json |
+| Mint tx `register(agentURI)` | [`0x850a9440c5e6ac3c82e8736fb8c99795a41832f8f67230417216a78615532f98`](https://sepolia.mantlescan.xyz/tx/0x850a9440c5e6ac3c82e8736fb8c99795a41832f8f67230417216a78615532f98) |
+| `registerSource(147)` on the SourceRegistry | [`0xa613ee96389af3436fd34ae0650dbbd3fca8704d9e460beb7383e27989451726`](https://sepolia.mantlescan.xyz/tx/0xa613ee96389af3436fd34ae0650dbbd3fca8704d9e460beb7383e27989451726) |
+
+### Trading venue — self-deployed Uniswap V3 fork (D-43)
+
+FusionX V3 is **not** deployed on chain 5003, so Phase 1 deployed a **canonical Uniswap V3 fork** as the venue (D-43). The agent + Phase 2 mirror engine read these addresses from `addresses.json` / `deployments/sepolia.json` — never the dead FusionX constants.
+
+| Contract | Address |
+|---|---|
+| UniV3 `factory` | [`0xee00d96ACE169B356E64A5dFE4ad732bE11eca93`](https://sepolia.mantlescan.xyz/address/0xee00d96ACE169B356E64A5dFE4ad732bE11eca93) |
+| `swapRouter` | [`0x3b8eA15B067eC1ff9255AbdF519e3F91bEb7c1E0`](https://sepolia.mantlescan.xyz/address/0x3b8eA15B067eC1ff9255AbdF519e3F91bEb7c1E0) |
+| `quoterV2` | [`0x9CaC7a2a1fa687C11b5CFaEE0f967232257e87cf`](https://sepolia.mantlescan.xyz/address/0x9CaC7a2a1fa687C11b5CFaEE0f967232257e87cf) |
+| `nonfungiblePositionManager` | [`0xd825FA1f548dD37C49F63511E7162e8ffd5071b2`](https://sepolia.mantlescan.xyz/address/0xd825FA1f548dD37C49F63511E7162e8ffd5071b2) |
+
+### Mock ERC-20 tokens (source-verified)
+
+| Token | Address | Decimals |
+|---|---|---|
+| mUSDC | [`0xAa606f127F0b40C2ab1ba47498d23C4C769C680E`](https://sepolia.mantlescan.xyz/address/0xAa606f127F0b40C2ab1ba47498d23C4C769C680E) | 6 |
+| mWMNT | [`0x55dAF03C1690a8E13cB1348d9693Cd25E89F74da`](https://sepolia.mantlescan.xyz/address/0x55dAF03C1690a8E13cB1348d9693Cd25E89F74da) | 18 |
+| mMETH | [`0xEDD7219bD5DBF25B44B891ccf25a26550277Bd3B`](https://sepolia.mantlescan.xyz/address/0xEDD7219bD5DBF25B44B891ccf25a26550277Bd3B) | 18 |
+| mWETH | [`0xc4a88aca804F11BFAA35BfB6CA4aA4db473688C4`](https://sepolia.mantlescan.xyz/address/0xc4a88aca804F11BFAA35BfB6CA4aA4db473688C4) | 18 |
+
+All 4 mocks are the same `MockERC20` bytecode, so Mantlescan source-verifies mUSDC as a clean **Exact Match** and bytecode-matches mWMNT/mMETH/mWETH as **Similar Match** (+ a cosmetic Constructor warning). Reviewed + **accepted** — all 4 are source-verified and functionally correct; a distinctly-named redeploy would change every token + pool address for zero functional gain.
+
+### Pools (fee = 3000 / tickSpacing 60)
+
+| Pool | Address |
+|---|---|
+| WMNT/USDC | [`0xD622570De1975B748742433FD2d7612F49FdD4DE`](https://sepolia.mantlescan.xyz/address/0xD622570De1975B748742433FD2d7612F49FdD4DE) |
+| mETH/USDC | [`0xC57320318F2c2C3B99EEd5DCA789421963378481`](https://sepolia.mantlescan.xyz/address/0xC57320318F2c2C3B99EEd5DCA789421963378481) |
+| WETH/USDC | [`0xAaEeA6b4c6B084d3Bb07dd91a457476B8081235C`](https://sepolia.mantlescan.xyz/address/0xAaEeA6b4c6B084d3Bb07dd91a457476B8081235C) |
+
+### First live `recordSignal → swap` pair (REQ-06)
+
+Signal #1 was a real momentum entry: **BUY WMNT/USDC**, spent 3,000 mUSDC (`buyFraction` 0.30) → ~2,869 mWMNT after the noise bot pumped WMNT and triggered the 5/20 momentum crossover. The thesis was narrated by **real Claude** (`claude-haiku-4-5`, fallbackRate 0).
+
+| Step | Tx hash |
+|---|---|
+| First `recordSignal(147)` (signal #1) | [`0xb9af78c11bfc1a2363bb3990dd0b7eeb09259f92528b6af31e6d0833786dace4`](https://sepolia.mantlescan.xyz/tx/0xb9af78c11bfc1a2363bb3990dd0b7eeb09259f92528b6af31e6d0833786dace4) |
+| First `exactInputSingle` swap (signal #1) | [`0xa33b92bbcf30613ac0ca639f392de7fdd0529524c6329def3298f26ef3070f06`](https://sepolia.mantlescan.xyz/tx/0xa33b92bbcf30613ac0ca639f392de7fdd0529524c6329def3298f26ef3070f06) |
+
+Published thesis: https://raw.githubusercontent.com/Chimdalu-Ofoegbu/sequa-agent/main/theses/147/1.json
+
+### Phase 1 acceptance gate (D-40) — PASSED
+
+`cd agent && node --import tsx scripts/reconcile.ts --assert` reports `{matched: 2, invalidated: 0, orphan: 0, orderingViolations: 0}` and **exits 0** — every non-invalidated `SignalRecorded` maps to a settled operator swap (**orphan == 0**, the Phase 1 success criterion).
+
 ## AI-callable on-chain function path: `recordSignal → mirror`
 
 Sequa's AI source agents (Claude-driven decision logic) call `SourceRegistry.recordSignal(agentId, signal)` to write each trade decision on-chain. Followers call `FollowRegistry.mirror(sourceId, capital, executor)` to authorize replication of those signals into their own non-custodial wallet at scaled capital. Together, `recordSignal → mirror` is the AI-callable on-chain function path that satisfies the 20 Project Deployment Award requirement: an AI agent's inference output is captured immutably on Mantle, and any user can act on it on-chain in one transaction.
