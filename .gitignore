@@ -7,3 +7,10 @@ node_modules/
 # Plan 04 transient deploy/verify logs (parsed from broadcast/.../run-latest.json instead)
 deploy-phase0.log
 verify-phase0.log
+
+# agent runtime logs (local only)
+agent/agent-live.log
+agent/noise-live.log
+
+# agent thesis JSON — published to the sequa-agent repo via API, never committed to this repo
+theses/
