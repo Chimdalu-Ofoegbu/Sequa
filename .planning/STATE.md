@@ -2,14 +2,14 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: Ready to execute
-last_updated: "2026-06-11T01:14:00.000Z"
+status: Ready to plan
+last_updated: "2026-06-11T17:27:56.287Z"
 progress:
   total_phases: 6
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 11
-  completed_plans: 9
-  percent: 82
+  completed_plans: 11
+  percent: 100
 ---
 
 # STATE: Sequa
@@ -23,19 +23,19 @@ progress:
 - **Prize stack targeted**: Consumer & Viral ($8.5K) + Best UI/UX ($3K) + Community Voting (2 × $8.5K) + 20 Project Deployment Award ($1K).
 - **Deadline**: 2026-06-15.
 - **Today**: 2026-06-07 (8-day runway).
-- **Current focus**: Phase 1 context gathered (2026-06-10) — `01-CONTEXT.md` captures 42 decisions across 12 gray areas. Ready to run `/gsd-plan-phase 1`.
+- **Current focus**: Phase 1 COMPLETE + verified (2026-06-11) — source agent LIVE on Mantle Sepolia (ERC-8004 agentId 147, extended SourceRegistry `0x9D23…F090`), first recordSignal→swap landed, D-40 reconcile gate passed (orphan 0). Agent + noise bot running locally accruing the track record; VPS hosting + UptimeRobot deferred by user decision (`01-HUMAN-UAT.md`). Ready for Phase 2 (mirror execution).
 
 ## Current Position
 
-Phase: 1
-Plan: 06 IN PROGRESS (Wave 4) — extended SourceRegistry REDEPLOYED + source-verified at `0x9D23f4b25442D6FBA4529a3FD1F1b3B5B9e3F090` (deploy tx `0x89425595...`; written to addresses.json `sourceRegistry` + sepolia.json + DEPLOYMENT.md as the single source of truth). PAUSED for live-launch prerequisites — operator EOA funding (0 MNT), noise-bot key+funding, GitHub repo+PAT for AGENT_URI + thesis pushes, optional ANTHROPIC_API_KEY, VPS, UptimeRobot. Plans 01-01..01-05 complete. Resume with `/gsd-execute-phase 1` once prerequisites gathered.
+Phase: 2
+Plan: Not started
   **PRE-LAUNCH AUDIT (2026-06-11):** ran a 4-reviewer adversarial audit of ALL Phase 1 code (chain-layer ABI/mismatch, Solidity, runtime, strategy/narration/eval). Contract↔ABI mismatches = **ZERO** (verified against live deployed contracts). Found + FIXED 3 launch-blockers — reconciler scanned from genesis (D-40 gate could never pass) → bounded log-based scan from deploy block 39799266 + chunked getLogs; recordSignal left orphans + aborted the tick on a decode throw → robust decode + per-signal isolation; same-tick multi-BUY double-spent USDC → sized off running balance — plus ~9 HIGH/MED (SELL dust-skip, UTC-day cap, noise-bot directional crossing, signalFidelity inversion fail-closed, format gate ≤2-sentence + leakage, /healthz error handler, tx-receipt timeouts, matchKey, thesis-push rebase) and LOWs, across **13 atomic fix commits**. Gates green: forge 31, tsc clean, vitest 119. NO deployed-contract source changed (preserves verified on-chain bytecode); documented-only: Ownable-unused, registerSource front-run (Phase-2), encodePriceSqrt approx.
 
-- **Phase 1 — Source + signals — In progress** (Plans 01-01 .. 01-05 complete; only 01-06 go-live remains): 01-01 live venue + mocks + pools; 01-02 extended SourceRegistry; 01-03 built the `agent/` TypeScript cores (pure strategy + narration + eval); 01-04 built the chain bridge (`agent/src/chain/*` + `agent/scripts/registerIdentity.ts`) — the 5-field codec (D-40), QuoterV2 simulate read, the 2-tx hot path, the ERC-8004 mint one-shot (live mint DEFERRED to Plan 06); 01-05 assembled the runtime — `agent/src/index.ts` 30s poll loop (await recordSignalThenSwap then void narrateAndStore, NEVER awaited), `config.ts` fail-closed `assertConfig()` (W3), `store/thesisStore.ts` (D-09/D-37), `health.ts` /healthz (D-38), `scripts/reconcile.ts` (--assert D-40 acceptance gate, pure classifier), `scripts/noiseBot.ts` (separate EOA, D-24). Build-only: tsc clean + 81 tests green, no live chain run. Plan 06 has REDEPLOYED + verified the extended SourceRegistry (`0x9D23f4b25442D6FBA4529a3FD1F1b3B5B9e3F090`) and written it to addresses.json; the remaining 01-06 steps — publish AGENT_URI, live ERC-8004 mint + registerSource (so `assertConfig()` stops throwing), first live recordSignal→swap, `reconcile.ts --assert` orphan==0 acceptance gate (D-40), and always-on VPS hosting + UptimeRobot — are PAUSED pending live-launch prerequisites.
+- **Phase 1 — Source + signals — COMPLETE (2026-06-11)** — 6/6 plans, D-40 acceptance gate passed (`reconcile --assert` matched 2 / orphan 0). Live-launch summary: 01-01 live venue + mocks + pools; 01-02 extended SourceRegistry; 01-03 built the `agent/` TypeScript cores (pure strategy + narration + eval); 01-04 built the chain bridge (`agent/src/chain/*` + `agent/scripts/registerIdentity.ts`) — the 5-field codec (D-40), QuoterV2 simulate read, the 2-tx hot path, the ERC-8004 mint one-shot (live mint DEFERRED to Plan 06); 01-05 assembled the runtime — `agent/src/index.ts` 30s poll loop (await recordSignalThenSwap then void narrateAndStore, NEVER awaited), `config.ts` fail-closed `assertConfig()` (W3), `store/thesisStore.ts` (D-09/D-37), `health.ts` /healthz (D-38), `scripts/reconcile.ts` (--assert D-40 acceptance gate, pure classifier), `scripts/noiseBot.ts` (separate EOA, D-24). Build-only: tsc clean + 81 tests green, no live chain run. Plan 06 has REDEPLOYED + verified the extended SourceRegistry (`0x9D23f4b25442D6FBA4529a3FD1F1b3B5B9e3F090`) and written it to addresses.json; the remaining 01-06 steps — publish AGENT_URI, live ERC-8004 mint + registerSource (so `assertConfig()` stops throwing), first live recordSignal→swap, `reconcile.ts --assert` orphan==0 acceptance gate (D-40), and always-on VPS hosting + UptimeRobot — are DONE: AGENT_URI published, ERC-8004 agentId 147 minted + registerSource, first live recordSignal→swap (`0xb9af78c1` → `0xa33b92bb`), `reconcile --assert` orphan==0 PASSED (D-40). Only always-on VPS hosting + UptimeRobot is DEFERRED by user decision (tracked in `01-HUMAN-UAT.md` / `01-VERIFICATION.md`). 5 runtime bugs fixed taking it live (registerIdentity entry-guard/.env-path/dotenv, noiseBot dotenv, thesisStore→Contents-API); verified 4/4 ROADMAP + 29/29 must-haves, forge 31 / vitest 119.
 - **Phase**: 0 — Lock — Complete
 - **Plans**: 5 plans across 4 waves (00-01 → 00-02/03 → 00-04 → 00-05) — all complete
 - **Status**: Complete (5/5 plans; 3 of 3 official Technical Deployment criteria cleared; submission packet `.planning/phases/00-lock/DEPLOYMENT.md` ready for Phase 5 paste-into-DoraHacks)
-- **Progress**: `[████████████████░░░░] 9/11 plans complete (1/6 phases)`
+- **Progress**: `[██████████████████░░] 11/11 planned plans complete (2/6 phases: 0 + 1)`
 - **Last activity**: Plan 00-05 completed (2026-06-08) — end-to-end `registerSource → recordSignal → mirror` tx sequence submitted live on Mantle Sepolia from independent deployer + follower EOAs; DEPLOYMENT.md packet committed.
   - SourceRegistry: `0x97a724ca8d70aee206b8d56925a735511d3cd5c8` — [verified](https://sepolia.mantlescan.xyz/address/0x97a724ca8d70aee206b8d56925a735511d3cd5c8#code)
   - FollowRegistry: `0x8d5593076161321af5433742f7514172f2786aec` — [verified](https://sepolia.mantlescan.xyz/address/0x8d5593076161321af5433742f7514172f2786aec#code)
@@ -48,7 +48,7 @@ Plan: 06 IN PROGRESS (Wave 4) — extended SourceRegistry REDEPLOYED + source-ve
 | Phase | Name | Status | Non-negotiable |
 |---|---|---|---|
 | 0 | Lock | Complete (2026-06-08) — 5/5 plans, 4/4 waves | Yes |
-| 1 | Source + signals | In progress (5/6 plans: 01-05 runtime complete; 06 redeploy/mint go-live remains) | Yes |
+| 1 | Source + signals | Complete (2026-06-11) — 6/6 plans, D-40 gate passed (orphan 0); VPS hosting deferred | Yes |
 | 2 | Mirror execution | Not planned | Yes |
 | 3 | ERC-8004 + reputation | Not planned | No (first to cut) |
 | 4 | Frontend wire-up + share card | Not planned | Yes |

@@ -85,7 +85,7 @@
 - [x] 01-03-PLAN.md — Greenfield agent/ workspace: pure MA-crossover core + replay tests + Claude narration + eval harness (Wave 1)
 - [x] 01-04-PLAN.md — Chain layer: ERC-8004 mint + registerSource + recordSignal→swap hot path + QuoterV2 quote + shared tuple codec (Wave 2) — chain layer built; live ERC-8004 mint DEFERRED to Plan 06
 - [x] 01-05-PLAN.md — Runtime: 30s poll loop + thesis store + /healthz + reconciler CLI (D-40 gate) + ambient noise bot (Wave 3)
-- [ ] 01-06-PLAN.md — Go live: redeploy/verify + mint identity + first live signal + host always-on + reconciler acceptance gate + RUN.md (Wave 4)
+- [x] 01-06-PLAN.md — Go live: redeploy/verify + mint identity + first live signal + host always-on + reconciler acceptance gate + RUN.md (Wave 4)
 **UI hint**: no
 
 ### Phase 2: Mirror execution
