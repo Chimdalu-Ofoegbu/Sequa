@@ -116,7 +116,7 @@
 - **Scope cut line #4**: drop risk-cap configuration — mirror at a fixed scale. This simplifies the mirror engine and the Phase 4 approval flow.
 **Plans**: 7 plans across 4 waves
 - [x] 02-01-PLAN.md — Wave-0 Forge test scaffold (SequaExecutor.t.sol + MockSwapRouter; mandatory non-relayer-revert test) (Wave 0) — RED suite landed; GREEN in 02-03
-- [ ] 02-02-PLAN.md — Wave-0 vitest scaffolds (scaling/cursor/followers/dispatch pure logic + extended reconcile classifier) (Wave 0)
+- [x] 02-02-PLAN.md — Wave-0 vitest scaffolds (scaling/cursor/followers/dispatch pure logic + extended reconcile classifier) (Wave 0)
 - [ ] 02-03-PLAN.md — SequaExecutor.sol: non-custodial scoped-allowance executor (relayer gate, ceiling, slippage, kill, recipient=follower) (Wave 1)
 - [ ] 02-04-PLAN.md — Engine pure+read modules: scaling/cursor/followers/engineConfig + abis/clients (relayer triple) (Wave 1)
 - [ ] 02-05-PLAN.md — Engine dispatch + daemon: per-follower BUY/SELL dispatch, chunked-getLogs poll, /healthz (Wave 2)
@@ -227,7 +227,7 @@
 |---|---|---|---|
 | 0. Lock | 5/5 | Complete | 2026-06-08 |
 | 1. Source + signals | 6/6 | Complete (D-40 gate passed; VPS deferred) | 2026-06-11 |
-| 2. Mirror execution | 1/7 | In progress (Wave 0 — 02-01 RED scaffold landed) | - |
+| 2. Mirror execution | 2/7 | In progress (Wave 0 — 02-01 Forge RED + 02-02 vitest RED scaffolds landed) | - |
 | 3. ERC-8004 + reputation | 0/0 | Not planned | - |
 | 4. Frontend wire-up + share card | 0/0 | Not planned | - |
 | 5. Ship | 0/0 | Not planned | - |

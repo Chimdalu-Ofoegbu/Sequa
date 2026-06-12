@@ -3,13 +3,13 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: Ready to execute
-last_updated: "2026-06-12T04:29:29.691Z"
+last_updated: "2026-06-12T17:21:00.000Z"
 progress:
   total_phases: 6
   completed_phases: 2
   total_plans: 18
-  completed_plans: 12
-  percent: 67
+  completed_plans: 13
+  percent: 72
 ---
 
 # STATE: Sequa
@@ -28,14 +28,14 @@ progress:
 ## Current Position
 
 Phase: 2
-Plan: 02-01 complete (Wave 0 — RED TDD scaffold landed); next 02-02
+Plan: 02-02 complete (Wave 0 — engine pure-logic + follower-classifier RED vitest scaffold landed); next 02-03
   **PRE-LAUNCH AUDIT (2026-06-11):** ran a 4-reviewer adversarial audit of ALL Phase 1 code (chain-layer ABI/mismatch, Solidity, runtime, strategy/narration/eval). Contract↔ABI mismatches = **ZERO** (verified against live deployed contracts). Found + FIXED 3 launch-blockers — reconciler scanned from genesis (D-40 gate could never pass) → bounded log-based scan from deploy block 39799266 + chunked getLogs; recordSignal left orphans + aborted the tick on a decode throw → robust decode + per-signal isolation; same-tick multi-BUY double-spent USDC → sized off running balance — plus ~9 HIGH/MED (SELL dust-skip, UTC-day cap, noise-bot directional crossing, signalFidelity inversion fail-closed, format gate ≤2-sentence + leakage, /healthz error handler, tx-receipt timeouts, matchKey, thesis-push rebase) and LOWs, across **13 atomic fix commits**. Gates green: forge 31, tsc clean, vitest 119. NO deployed-contract source changed (preserves verified on-chain bytecode); documented-only: Ownable-unused, registerSource front-run (Phase-2), encodePriceSqrt approx.
 
 - **Phase 1 — Source + signals — COMPLETE (2026-06-11)** — 6/6 plans, D-40 acceptance gate passed (`reconcile --assert` matched 2 / orphan 0). Live-launch summary: 01-01 live venue + mocks + pools; 01-02 extended SourceRegistry; 01-03 built the `agent/` TypeScript cores (pure strategy + narration + eval); 01-04 built the chain bridge (`agent/src/chain/*` + `agent/scripts/registerIdentity.ts`) — the 5-field codec (D-40), QuoterV2 simulate read, the 2-tx hot path, the ERC-8004 mint one-shot (live mint DEFERRED to Plan 06); 01-05 assembled the runtime — `agent/src/index.ts` 30s poll loop (await recordSignalThenSwap then void narrateAndStore, NEVER awaited), `config.ts` fail-closed `assertConfig()` (W3), `store/thesisStore.ts` (D-09/D-37), `health.ts` /healthz (D-38), `scripts/reconcile.ts` (--assert D-40 acceptance gate, pure classifier), `scripts/noiseBot.ts` (separate EOA, D-24). Build-only: tsc clean + 81 tests green, no live chain run. Plan 06 has REDEPLOYED + verified the extended SourceRegistry (`0x9D23f4b25442D6FBA4529a3FD1F1b3B5B9e3F090`) and written it to addresses.json; the remaining 01-06 steps — publish AGENT_URI, live ERC-8004 mint + registerSource (so `assertConfig()` stops throwing), first live recordSignal→swap, `reconcile.ts --assert` orphan==0 acceptance gate (D-40), and always-on VPS hosting + UptimeRobot — are DONE: AGENT_URI published, ERC-8004 agentId 147 minted + registerSource, first live recordSignal→swap (`0xb9af78c1` → `0xa33b92bb`), `reconcile --assert` orphan==0 PASSED (D-40). Only always-on VPS hosting + UptimeRobot is DEFERRED by user decision (tracked in `01-HUMAN-UAT.md` / `01-VERIFICATION.md`). 5 runtime bugs fixed taking it live (registerIdentity entry-guard/.env-path/dotenv, noiseBot dotenv, thesisStore→Contents-API); verified 4/4 ROADMAP + 29/29 must-haves, forge 31 / vitest 119.
 - **Phase**: 0 — Lock — Complete
 - **Plans**: 5 plans across 4 waves (00-01 → 00-02/03 → 00-04 → 00-05) — all complete
 - **Status**: Complete (5/5 plans; 3 of 3 official Technical Deployment criteria cleared; submission packet `.planning/phases/00-lock/DEPLOYMENT.md` ready for Phase 5 paste-into-DoraHacks)
-- **Progress**: `[██████████████████░░] 12 plans complete (2/6 phases: 0 + 1 done; Phase 2 Wave-0 02-01 RED scaffold landed)`
+- **Progress**: `[███████░░░] 72% — 13 plans complete (2/6 phases: 0 + 1 done; Phase 2 Wave-0 02-01 Forge RED + 02-02 vitest RED scaffolds landed)`
 - **Last activity**: Plan 00-05 completed (2026-06-08) — end-to-end `registerSource → recordSignal → mirror` tx sequence submitted live on Mantle Sepolia from independent deployer + follower EOAs; DEPLOYMENT.md packet committed.
   - SourceRegistry: `0x97a724ca8d70aee206b8d56925a735511d3cd5c8` — [verified](https://sepolia.mantlescan.xyz/address/0x97a724ca8d70aee206b8d56925a735511d3cd5c8#code)
   - FollowRegistry: `0x8d5593076161321af5433742f7514172f2786aec` — [verified](https://sepolia.mantlescan.xyz/address/0x8d5593076161321af5433742f7514172f2786aec#code)
@@ -49,7 +49,7 @@ Plan: 02-01 complete (Wave 0 — RED TDD scaffold landed); next 02-02
 |---|---|---|---|
 | 0 | Lock | Complete (2026-06-08) — 5/5 plans, 4/4 waves | Yes |
 | 1 | Source + signals | Complete (2026-06-11) — 6/6 plans, D-40 gate passed (orphan 0); VPS hosting deferred | Yes |
-| 2 | Mirror execution | In progress (1/7 — Wave-0 02-01 RED scaffold) | Yes |
+| 2 | Mirror execution | In progress (2/7 — Wave-0 02-01 Forge RED + 02-02 vitest RED scaffolds) | Yes |
 | 3 | ERC-8004 + reputation | Not planned | No (first to cut) |
 | 4 | Frontend wire-up + share card | Not planned | Yes |
 | 5 | Ship | Not planned | Yes |
@@ -70,6 +70,7 @@ Plan: 02-01 complete (Wave 0 — RED TDD scaffold landed); next 02-02
 | 1 | 04 | ~75 min | 3 | 10 | 2026-06-11 |
 | 1 | 05 | ~16 min | 3 | 10 | 2026-06-11 |
 | 2 | 01 | ~3 min | 2 | 2 | 2026-06-12 |
+| 2 | 02 | ~14 min | 2 | 5 | 2026-06-12 |
 
 ## Accumulated Context
 
@@ -116,6 +117,13 @@ Plan: 02-01 complete (Wave 0 — RED TDD scaffold landed); next 02-02
 - The test's `_signal()` encodes the 5-field tuple `(usdc, wmnt, 100e6, 0, 3000)` — the SAME shape as `SIGNAL_TUPLE_PARAMS` in `reconcile-shared.ts`, deliberately distinct from the 8-field router struct (the executor derives that at swap time).
 - 1 Rule-1 deviation auto-fixed pre-commit: an invalid hex address literal (`address(0xRELAYER)`) in a test actor would have added a second, unrelated compile error contaminating the "RED only because of the missing implementation" criterion → replaced with valid hex (`0xBEEF` / `0xF0110133`). Commits — Task 1 `81ed636` (test: MockSwapRouter); Task 2 `bfb8b78` (test: RED SequaExecutor suite).
 
+### Phase 2 execution decisions (Plan 02-02 — Wave-0 engine + reconcile vitest RED scaffold)
+
+- Four pure-logic vitest specs landed in `agent/src/engine/` (co-located with the source they test, matching the `vitest run src/engine/` validation filter): `scaling.test.ts` (D-50 `scaleBuyAmount` determinism/floor/clamp+capped, T-02-27), `cursor.test.ts` (D-61 `readCursor`/`writeCursor` deploy-block init `39799266n` + write-temp-then-rename atomic round-trip, T-02-30), `followers.test.ts` (D-62 `isForwardOnlyActive` `active && executor===sequaExecutor && mirroredAt<=signalTimestamp`, INCLUDING the Pitfall-5 timestamp-vs-block guard case ≈1.7e9 vs ≈3.98e7, T-02-28), `dispatch.test.ts` (D-51 `sellAmountOrSkip` zero/dust→null with `dustFloor=10n**BigInt(baseDecimals)`). All RED ONLY because they import unwritten modules (land in 02-04/02-05) — confirmed via `Failed to load url ./{scaling,cursor,followers,dispatch}`; NO stub added.
+- `agent/test/reconcile.test.ts` EXTENDED (not rewritten) with `describe('source-vs-follower classifier (D-60/D-65)')` and 4 buckets: capped BUY (`scaleBuyAmount(...).capped===true`) → `capped` not orphan; zero-balance SELL → `zero-noop` not orphan; forward-only-excluded (signal.ts < mirroredAt) → `skip` not orphan; a TRUE orphan (active funded follower that should have mirrored but did not) STILL counted `orphan` so the D-65 `--assert` gate can fail. Reuses the existing `sig()`/`swap()` fixture helpers; imports the SAME `scaleBuyAmount` (D-60 "same code, not reimplemented"). The new entry point is named `classifyFollowerSwaps` (distinct from the green `classify`) and lands in 02-07.
+- Rule-3 fix: a STATIC `import … from '../src/engine/scaling'` (an unwritten MODULE) crashed the ENTIRE reconcile.test.ts collection (`0 tests`), taking the 15 PRE-EXISTING green tests RED. Switched to a lazy `await import('../src/engine/scaling')` inside an async `loadFollowerClassifier()` per new `it` → the file collects, the 15 stay GREEN, only the 4 new cases are RED. Locally-declared `FollowerContext`/`FollowerReport` interfaces keep the tsc RED surface to exactly 5 genuine `Cannot find module` errors (02-04/02-05/02-07 targets), no spurious cast/type noise.
+- Verification: `npx vitest run` → **119 passed / 4 failed** (the 4 intended RED follower-classifier cases); reconcile.test.ts alone → 15 passed / 4 RED. No pre-existing regression. REQ-05 (Mirror engine) remains Pending — RED specs don't deliver the requirement; it completes when 02-04/02-05/02-07 turn them GREEN. REQ-02 already Complete. Commits — Task 1 `348bed8` (test: engine specs); Task 2 `dda7b7a` (test: reconcile extension). NOTE: `gsd-sdk` at `/c/Users/Ben/bin/gsd-sdk` worked for `roadmap update-plan-progress 2` + `state update-progress`, but `state advance-plan`/`record-metric` couldn't parse this STATE.md's prose Current-Position format → position/metrics rows updated by direct edit (acceptable fallback per the tooling note).
+
 ### Pre-existing assets (factor into planning)
 
 - Full UI already built in Claude Design — Phase 4 is wire-up + Open Graph export, NOT greenfield.
@@ -152,8 +160,8 @@ One verifiable source agent + on-chain signals + non-custodial mirror into a fol
 
 ## Session Continuity
 
-- **This session**: Executed Plan 02-01 (2026-06-12) — Phase 2 Wave-0 RED TDD scaffold. Built `test/mocks/MockSwapRouter.sol` (deterministic in-process UniV3 router, 8-field deadline-bearing struct, D-43) and `test/SequaExecutor.t.sol` (6 named REQ-03 tests incl. the mandatory D-52 non-relayer revert, the non-custodial residual==0 assertion, and the D-58 self-revoke-while-paused assertion). Suite is RED ONLY because `src/SequaExecutor.sol` is unimplemented (lands 02-03) — the correct Wave-0 state; no stub added. Commits: Task 1 `81ed636` (test), Task 2 `bfb8b78` (test). 1 Rule-1 pre-commit fix (invalid hex literal). `02-01-SUMMARY.md` written, self-check PASSED. NOTE: `gsd-sdk` CLI was unavailable (not on PATH, not in node_modules) — STATE.md / ROADMAP.md were updated by direct edit instead of the state handlers.
-- **Next action**: Execute Plan 02-02 (Wave-0 vitest scaffolds — scaling/cursor/followers/dispatch pure logic + extended reconcile classifier). Then Wave 1: 02-03 implements `src/SequaExecutor.sol` against this RED suite (turns it GREEN) and 02-04 the engine pure+read modules.
+- **This session**: Executed Plan 02-02 (2026-06-12) — Phase 2 Wave-0 engine + reconcile vitest RED scaffold (`type: tdd`). Created 4 pure-logic specs in `agent/src/engine/` — `scaling.test.ts` (D-50 `scaleBuyAmount` determinism/floor/clamp+capped), `cursor.test.ts` (D-61 deploy-block `39799266n` init + atomic temp-then-rename round-trip), `followers.test.ts` (D-62 `isForwardOnlyActive` forward-only gate + the Pitfall-5 timestamp-vs-block-number guard), `dispatch.test.ts` (D-51 `sellAmountOrSkip` zero/dust no-op) — and EXTENDED `agent/test/reconcile.test.ts` with the D-60/D-65 source-vs-follower buckets (capped / zero-noop / forward-only-excluded skip / true-orphan), importing the SAME `scaleBuyAmount` (D-60). All 5 specs RED ONLY because their imported targets are unwritten (scaling/cursor/followers → 02-04, dispatch → 02-05, `classifyFollowerSwaps` → 02-07) — the correct Wave-0 state; NO engine module stubbed. `npx vitest run` → 119 passed / 4 RED; the 15 pre-existing reconcile tests stay GREEN (Rule-3 fix: dynamic `import()` so the unwritten module doesn't crash the file's collection). Commits: Task 1 `348bed8` (test), Task 2 `dda7b7a` (test). `02-02-SUMMARY.md` written, self-check PASSED. NOTE: `gsd-sdk` at `/c/Users/Ben/bin/gsd-sdk` ran `roadmap update-plan-progress 2` + `state update-progress`, but `state advance-plan`/`record-metric` can't parse this STATE.md's prose Current-Position → position/metrics rows direct-edited (acceptable fallback).
+- **Next action**: Execute Plan 02-03 (implement `src/SequaExecutor.sol` against the 02-01 Forge RED suite — turns it GREEN) and 02-04 (engine pure+read modules — `src/engine/scaling.ts`/`cursor.ts`/`followers.ts` against the 02-02 RED specs). 02-05 implements `dispatch.sellAmountOrSkip`; 02-07 implements `classifyFollowerSwaps` + extends `SignalClass` with `'capped'|'zero-noop'|'skip'` (turns the reconcile.test.ts additions GREEN).
 
 - **Last session (prior)**: Executed Plan 01-05 (2026-06-11) — assembled the full agent runtime in `agent/src/` + `agent/scripts/`: `config.ts` (W3 fail-closed `assertConfig()` + locked strategy constants), `store/thesisStore.ts` (theses/<agentId>/<signalId>.json + debounced PAT push, D-09/D-37), `health.ts` (/healthz → {lastTickAt,lastSignalAt,fallbackRate,paused}, D-38), `index.ts` (the 30s poll loop — await recordSignalThenSwap HOT PATH then void narrateAndStore NEVER awaited, cooldown/cap/pause/pair-order enforced, pre-publish guardrails, structured logs), `isEntry.ts` (correct ESM entry guard), `scripts/reconcile.ts` (pure classifier + --assert D-40 acceptance gate, imports the shared codec), `scripts/noiseBot.ts` (separate NOISE_BOT EOA, real swaps, never records signals, Math.random). Commits — Task 1: `a50caf0` (feat); Task 2: `bb864cd` (feat); Task 3: `ba28de7` (feat). 3 auto-fixed deviations (2 Rule-1 bugs in this plan's own Task 2 code: loose entry guard ran main() in the test, stale operatorKeyToAddress ref; 1 Rule-2: documented new .env secrets). `tsc --noEmit` clean; reconcile.test 9/9; full suite 81/81. Build-only — no live chain run (assertConfig fail-closes until Plan 06). Documented in `01-05-SUMMARY.md`.
 - **Stopped at**: Plan 01-05 complete + committed; `01-05-SUMMARY.md` written + self-check PASSED. The runtime is built and type-checks; the Phase 1 acceptance-gate command is `cd agent && npx tsx scripts/reconcile.ts --assert` (run live in Plan 06). Plan 06 redeploys SourceRegistry (writes `addresses.json.sourceRegistry`) + runs `registerIdentity.ts` (the live mint → writes `addresses.json.agentId`) + sets the agent/.env secrets, at which point `assertConfig()` stops throwing and `npm run agent` / `npm run noise` / `npm run reconcile -- --assert` go live.
