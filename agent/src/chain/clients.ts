@@ -20,8 +20,9 @@ import {
   type PublicClient,
   type WalletClient,
   type Address,
+  type Account,
 } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
+import { privateKeyToAccount, nonceManager } from 'viem/accounts';
 
 /** Mantle Sepolia (chain 5003) — the Phase 1 venue (D-41, Sepolia-only). */
 export const MANTLE_SEPOLIA_RPC = 'https://rpc.sepolia.mantle.xyz';
@@ -73,6 +74,12 @@ export interface RuntimeAddresses {
   decimals: { usdc: number; wmnt: number; meth: number; weth: number };
   /** Filled by Plan 06's SourceRegistry redeploy write-back. */
   sourceRegistry?: Address;
+  /** The Phase-2 SequaExecutor — written by Plan 02-06's deploy. The engine signs executeTrade against it (D-52). */
+  sequaExecutor?: Address;
+  /** The dedicated relayer EOA address (D-53) — written by Plan 02-06's setRelayer allowlist step. */
+  relayer?: Address;
+  /** The live FollowRegistry the engine reads for follower discovery (D-55). */
+  followRegistry?: Address;
   /**
    * Block the SourceRegistry was deployed in (decimal). The reconciler defaults its `fromBlock` to
    * this so it scans `[deploy, latest]` instead of from genesis — scanning from 0 would make the D-40
@@ -124,6 +131,15 @@ export function loadAddresses(path: string = addressesJsonPath()): RuntimeAddres
   if (typeof raw.sourceRegistry === 'string' && raw.sourceRegistry.length > 0) {
     out.sourceRegistry = getAddress(raw.sourceRegistry);
   }
+  if (typeof raw.sequaExecutor === 'string' && raw.sequaExecutor.length > 0) {
+    out.sequaExecutor = getAddress(raw.sequaExecutor);
+  }
+  if (typeof raw.relayer === 'string' && raw.relayer.length > 0) {
+    out.relayer = getAddress(raw.relayer);
+  }
+  if (typeof raw.followRegistry === 'string' && raw.followRegistry.length > 0) {
+    out.followRegistry = getAddress(raw.followRegistry);
+  }
   if (raw.sourceRegistryDeployBlock !== undefined && raw.sourceRegistryDeployBlock !== null) {
     const block = Number(raw.sourceRegistryDeployBlock);
     if (Number.isInteger(block) && block >= 0) out.sourceRegistryDeployBlock = block;
@@ -147,6 +163,32 @@ export function requireSourceRegistry(addrs: RuntimeAddresses): Address {
     );
   }
   return addrs.sourceRegistry;
+}
+
+/**
+ * The SequaExecutor address — read at runtime from addresses.json (W2). Throws (never a hard-coded
+ * fallback) if Plan 02-06 has not yet deployed + written it. The engine signs executeTrade against
+ * exactly this address; refusing to sign against a stale/placeholder executor is the W2/W3 guard.
+ */
+export function requireSequaExecutor(addrs: RuntimeAddresses): Address {
+  if (!addrs.sequaExecutor) {
+    throw new Error(
+      'addresses.json has no `sequaExecutor` yet — Plan 02-06 deploys SequaExecutor and writes its address. ' +
+        'The engine reads it at runtime; refusing to sign executeTrade against any hard-coded address (W2/W3).',
+    );
+  }
+  return addrs.sequaExecutor;
+}
+
+/** The FollowRegistry address — read at runtime from addresses.json (D-55/W2). Throws if unset. */
+export function requireFollowRegistry(addrs: RuntimeAddresses): Address {
+  if (!addrs.followRegistry) {
+    throw new Error(
+      'addresses.json has no `followRegistry` yet — the live FollowRegistry the engine reads for ' +
+        'follower discovery (D-55). The engine reads it at runtime; refusing to scan a hard-coded address (W2).',
+    );
+  }
+  return addrs.followRegistry;
 }
 
 /** The ERC-8004 agentId — read at runtime from addresses.json (persisted by registerIdentity.ts). */
@@ -189,4 +231,40 @@ export function requireOperatorKey(): `0x${string}` {
   if (!raw) throw new Error('OPERATOR_PRIVATE_KEY not set (gitignored .env, D-26).');
   const hex = raw.startsWith('0x') ? raw : `0x${raw}`;
   return hex as `0x${string}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+//  The RELAYER signing triple (Phase 2 engine, D-52/D-53). A DEDICATED throwaway EOA, separate from
+//  the operator + noise-bot keys, that signs SequaExecutor.executeTrade. The account carries viem's
+//  `nonceManager` so the engine can fire back-to-back mirror txs without manual nonce bookkeeping
+//  (02-RESEARCH Pattern 3) — many BUYs across many followers may dispatch in one poll tick.
+//  Mirrors requireOperatorKey/operatorAccount/makeOperatorWalletClient VERBATIM but reads
+//  RELAYER_PRIVATE_KEY; module import never reads the secret (lazy — offline gates load this file
+//  without a key present).
+// ---------------------------------------------------------------------------------------------
+
+/** Read RELAYER_PRIVATE_KEY from the environment, normalizing the 0x prefix. Throws if absent (D-53). */
+export function requireRelayerKey(): `0x${string}` {
+  const raw = process.env.RELAYER_PRIVATE_KEY;
+  if (!raw) throw new Error('RELAYER_PRIVATE_KEY not set (gitignored .env, D-53).');
+  const hex = raw.startsWith('0x') ? raw : `0x${raw}`;
+  return hex as `0x${string}`;
+}
+
+/** The relayer account (address + signer) derived from RELAYER_PRIVATE_KEY, with the nonceManager. */
+export function relayerAccount(privateKey: `0x${string}` = requireRelayerKey()): Account {
+  return privateKeyToAccount(privateKey, { nonceManager });
+}
+
+/**
+ * A wallet client signing from the relayer EOA (D-53). The key is read from RELAYER_PRIVATE_KEY
+ * (gitignored .env) ONLY when called — module import never reads secrets. The account's nonceManager
+ * sequences concurrent executeTrade txs within a poll tick.
+ */
+export function makeRelayerWalletClient(
+  privateKey: `0x${string}` = requireRelayerKey(),
+  rpcUrl: string = MANTLE_SEPOLIA_RPC,
+): WalletClient {
+  const account = privateKeyToAccount(privateKey, { nonceManager });
+  return createWalletClient({ account, chain: mantleSepolia, transport: http(rpcUrl) });
 }

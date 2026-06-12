@@ -271,6 +271,175 @@ export const univ3PoolAbi = [
   },
 ] as const;
 
+/**
+ * SequaExecutor — the Phase-2 non-custodial scoped-allowance mirror executor (src/SequaExecutor.sol).
+ * The engine signs `executeTrade(follower, signal)` with the relayer EOA (D-52/D-53); the rest are
+ * owner-gated controls (kill/unkill, setRelayer, the D-59 per-token ceiling, the D-54 slippage band)
+ * + read-only views the engine/UI inspect. `signal` is the D-07 5-field tuple bytes (the SAME shape
+ * reconcile-shared.ts encodes), NEVER the 8-field router struct. The custom errors are declared so
+ * viem can decode a revert (NotRelayer / AmountExceedsCeiling) into a typed reason.
+ */
+export const sequaExecutorAbi = [
+  {
+    type: 'function',
+    name: 'executeTrade',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'follower', type: 'address' },
+      { name: 'signal', type: 'bytes' },
+    ],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'kill',
+    stateMutability: 'nonpayable',
+    inputs: [],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'unkill',
+    stateMutability: 'nonpayable',
+    inputs: [],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'setRelayer',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'relayer', type: 'address' },
+      { name: 'allowed', type: 'bool' },
+    ],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'setPerTokenCeiling',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'token', type: 'address' },
+      { name: 'ceiling', type: 'uint256' },
+    ],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'setMaxSlippageBps',
+    stateMutability: 'nonpayable',
+    inputs: [{ name: 'bps', type: 'uint16' }],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'isRelayer',
+    stateMutability: 'view',
+    inputs: [{ name: '', type: 'address' }],
+    outputs: [{ name: '', type: 'bool' }],
+  },
+  {
+    type: 'function',
+    name: 'router',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'address' }],
+  },
+  {
+    type: 'function',
+    name: 'perTokenCeiling',
+    stateMutability: 'view',
+    inputs: [{ name: '', type: 'address' }],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  {
+    type: 'event',
+    name: 'TradeMirrored',
+    inputs: [
+      { name: 'follower', type: 'address', indexed: true },
+      { name: 'tokenIn', type: 'address', indexed: true },
+      { name: 'tokenOut', type: 'address', indexed: true },
+      { name: 'amountIn', type: 'uint256', indexed: false },
+      { name: 'amountOut', type: 'uint256', indexed: false },
+    ],
+    anonymous: false,
+  },
+  {
+    type: 'event',
+    name: 'RelayerSet',
+    inputs: [
+      { name: 'relayer', type: 'address', indexed: true },
+      { name: 'allowed', type: 'bool', indexed: false },
+    ],
+    anonymous: false,
+  },
+  {
+    type: 'error',
+    name: 'NotRelayer',
+    inputs: [{ name: 'caller', type: 'address' }],
+  },
+  {
+    type: 'error',
+    name: 'AmountExceedsCeiling',
+    inputs: [
+      { name: 'token', type: 'address' },
+      { name: 'amountIn', type: 'uint256' },
+      { name: 'ceiling', type: 'uint256' },
+    ],
+  },
+] as const;
+
+/**
+ * FollowRegistry — the Phase-0 skeleton the engine reads for follower discovery (src/FollowRegistry.sol).
+ * `followersOf(sourceId)` returns the active follower list; `followState(sourceId, follower)` returns
+ * (capital, executor, mirroredAt, active). `mirroredAt` is a uint64 **block.timestamp** — the D-62
+ * forward-only gate compares it to the SIGNAL timestamp, never a block number (followers.ts / Pitfall 5).
+ */
+export const followRegistryAbi = [
+  {
+    type: 'function',
+    name: 'followersOf',
+    stateMutability: 'view',
+    inputs: [{ name: 'sourceId', type: 'uint256' }],
+    outputs: [{ name: '', type: 'address[]' }],
+  },
+  {
+    type: 'function',
+    name: 'followState',
+    stateMutability: 'view',
+    inputs: [
+      { name: 'sourceId', type: 'uint256' },
+      { name: 'follower', type: 'address' },
+    ],
+    outputs: [
+      { name: 'capital', type: 'uint256' },
+      { name: 'executor', type: 'address' },
+      { name: 'mirroredAt', type: 'uint64' },
+      { name: 'active', type: 'bool' },
+    ],
+  },
+  {
+    type: 'event',
+    name: 'Mirrored',
+    inputs: [
+      { name: 'sourceId', type: 'uint256', indexed: true },
+      { name: 'follower', type: 'address', indexed: true },
+      { name: 'capital', type: 'uint256', indexed: false },
+      { name: 'executor', type: 'address', indexed: false },
+    ],
+    anonymous: false,
+  },
+  {
+    type: 'event',
+    name: 'Unmirrored',
+    inputs: [
+      { name: 'sourceId', type: 'uint256', indexed: true },
+      { name: 'follower', type: 'address', indexed: true },
+    ],
+    anonymous: false,
+  },
+] as const;
+
 /** Minimal ERC-20 — approve/allowance/balanceOf/decimals for the one-time max approve (D-29). */
 export const erc20Abi = [
   {
