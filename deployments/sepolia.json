@@ -112,6 +112,14 @@
       "fee": 3000,
       "seedPriceUsd": 3200,
       "explorerUrl": "https://sepolia.mantlescan.xyz/address/0xAaEeA6b4c6B084d3Bb07dd91a457476B8081235C"
+    },
+    "sequaExecutor": {
+      "address": "0x802ad798Ee74cD28E6a9A6060163800a4F4Ca05a",
+      "deployTx": "0x71cd930814535932105b398a4654b8a50920619baed3aef68465fa7bf4523f8e",
+      "explorerUrl": "https://sepolia.mantlescan.xyz/address/0x802ad798Ee74cD28E6a9A6060163800a4F4Ca05a",
+      "verificationUrl": "https://sepolia.mantlescan.xyz/address/0x802ad798Ee74cD28E6a9A6060163800a4F4Ca05a#code",
+      "verified": true,
+      "note": "Non-custodial mirror executor (REQ-03 / DEC-003). Router constructor-pinned to the UniV3-fork (D-43); relayer allowlisted, per-token ceilings + maxSlippageBps set at deploy (D-52/D-54/D-59). Deployed by script/DeploySequaExecutor.s.sol. Set verified=true after VerifySequaExecutor.sh."
     }
   },
   "venueNote": "Phase 1 (D-43): self-deployed canonical Uniswap V3 fork + 4 mock ERC-20s + 3 seeded fee=3000 pools. FusionX V3 is NOT deployed on chain 5003. Operator 0xd813506F6F8a646154964C625f893C5059db5304 holds 10,000 mUSDC (D-11). Deployed by script/DeployPhase1.s.sol.",

@@ -40,5 +40,7 @@
     "wethUsdc": 3200,
     "note": "D-20 mainnet-like reference prices (USDC per token). WMNT pool ~5k USDC depth; mETH/WETH pools ~25k USDC depth (deviation from D-19's literal 5k so a $3200 asset has realistic single-token depth)."
   },
-  "agentId": "147"
+  "agentId": "147",
+  "sequaExecutor": "0x802ad798Ee74cD28E6a9A6060163800a4F4Ca05a",
+  "relayer": "0x28071D753010D01E1E4F1b9b98585520fD316675"
 }
