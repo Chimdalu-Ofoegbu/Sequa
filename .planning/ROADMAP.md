@@ -114,7 +114,14 @@
 **Contingency annotations**:
 - **Scope cut line #3**: drop personal-vault execution — already the default per DEC-003, so no architecture change needed if invoked.
 - **Scope cut line #4**: drop risk-cap configuration — mirror at a fixed scale. This simplifies the mirror engine and the Phase 4 approval flow.
-**Plans**: TBD
+**Plans**: 7 plans across 4 waves
+- [ ] 02-01-PLAN.md — Wave-0 Forge test scaffold (SequaExecutor.t.sol + MockSwapRouter; mandatory non-relayer-revert test) (Wave 0)
+- [ ] 02-02-PLAN.md — Wave-0 vitest scaffolds (scaling/cursor/followers/dispatch pure logic + extended reconcile classifier) (Wave 0)
+- [ ] 02-03-PLAN.md — SequaExecutor.sol: non-custodial scoped-allowance executor (relayer gate, ceiling, slippage, kill, recipient=follower) (Wave 1)
+- [ ] 02-04-PLAN.md — Engine pure+read modules: scaling/cursor/followers/engineConfig + abis/clients (relayer triple) (Wave 1)
+- [ ] 02-05-PLAN.md — Engine dispatch + daemon: per-follower BUY/SELL dispatch, chunked-getLogs poll, /healthz (Wave 2)
+- [ ] 02-06-PLAN.md — Deploy + verify SequaExecutor on Sepolia + addresses write-back (Wave 2, checkpointed)
+- [ ] 02-07-PLAN.md — Extend reconciler for source-vs-follower side-by-side + live 2-follower mirror acceptance gate (Wave 3, checkpointed)
 **UI hint**: no
 
 ### Phase 3: ERC-8004 + reputation
