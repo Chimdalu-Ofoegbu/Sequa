@@ -5,6 +5,9 @@
   "sourceRegistryDeployTx": "0x89425595559bb003db543f7c9b0cac2f00c67bfc91d1c66a8de40b1c14ecfa6a",
   "sourceRegistryDeployBlock": 39799266,
   "sourceRegistryNote": "Phase 1 redeploy of the EXTENDED SourceRegistry (invalidateSignal, signalAt, typed SignalDecoded) — D-31. Source-verified. Supersedes the Phase 0 skeleton at 0x97a724ca8d70aee206b8d56925a735511d3cd5c8. This is the single source of truth the agent + reconciler + Phase 2 read; registerSource runs at mint time (01-06). agentId is added by registerIdentity.ts at mint.",
+  "followRegistry": "0x8d5593076161321af5433742f7514172f2786aec",
+  "followRegistryNote": "The live Phase-0 FollowRegistry skeleton the Phase-2 engine reads (D-55). followersOf/followState drive follower discovery + the forward-only timestamp gate (D-62). Single source of truth for the engine's loadAddresses(); reused VERBATIM by the engine (02-05) and the extended reconciler (02-07).",
+  "sequaExecutorNote": "`sequaExecutor` + `relayer` are written here by Plan 02-06's SequaExecutor deploy + setRelayer. Until then assertEngineConfig (engineConfig.ts) fail-closes (W3) — the engine refuses to boot without a real executor address.",
   "venue": {
     "factory": "0xee00d96ACE169B356E64A5dFE4ad732bE11eca93",
     "swapRouter": "0x3b8eA15B067eC1ff9255AbdF519e3F91bEb7c1E0",
