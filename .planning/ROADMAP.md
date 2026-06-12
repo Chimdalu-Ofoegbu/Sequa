@@ -227,7 +227,7 @@
 |---|---|---|---|
 | 0. Lock | 5/5 | Complete | 2026-06-08 |
 | 1. Source + signals | 6/6 | Complete (D-40 gate passed; VPS deferred) | 2026-06-11 |
-| 2. Mirror execution | 7/7 | Complete   | 2026-06-12 |
+| 2. Mirror execution | 7/7 | Complete    | 2026-06-12 |
 | 3. ERC-8004 + reputation | 0/0 | Not planned | - |
 | 4. Frontend wire-up + share card | 0/0 | Not planned | - |
 | 5. Ship | 0/0 | Not planned | - |

@@ -2,14 +2,14 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: Ready to execute
-last_updated: "2026-06-12T19:30:00.000Z"
+status: Ready to plan
+last_updated: "2026-06-12T22:09:03.444Z"
 progress:
   total_phases: 6
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 18
-  completed_plans: 17
-  percent: 94
+  completed_plans: 18
+  percent: 100
 ---
 
 # STATE: Sequa
@@ -27,8 +27,8 @@ progress:
 
 ## Current Position
 
-Phase: 2
-Plan: 02-06 complete (Wave 2 — deploy + VERIFY SequaExecutor LIVE on Mantle Sepolia: `0x802ad798Ee74cD28E6a9A6060163800a4F4Ca05a`, source-verified green check (solc 0.8.28 / Etherscan V2 chainid=5003). Deploy tx `0x71cd9308…`; 1 CREATE + 6 owner-setup txs (setRelayer + 4×setPerTokenCeiling + setMaxSlippageBps) all succeeded. On-chain CONFIRMED: router()=UniV3-fork `0x3b8e…c1E0` (NOT FusionX, D-43), isRelayer(`0x28071D75…`)=true, owner()=`0x0C83…0B21`, maxSlippageBps=100, paused=false, ceilings non-zero (USDC 500e6 / WMNT 1e21 / mETH 1e18 / WETH 1e18). 3 deploy scripts (DeploySequaExecutor.s.sol / VerifySequaExecutor.sh / persistSequaExecutor.ts) + write-back: addresses.json gained sequaExecutor+relayer, deployments/sepolia.json gained contracts.sequaExecutor verified=true. ENGINE UNBLOCKED — assertEngineConfig (W3) stops fail-closing now a real executor address + RELAYER_PRIVATE_KEY (in agent/.env) exist; npm run engine boots. REQ-03 on-chain portion LIVE+verified); next 02-07 (extend reconciler classifyFollowerSwaps + live 2-follower mirror acceptance gate, checkpointed)
+Phase: 3
+Plan: Not started
   **PRE-LAUNCH AUDIT (2026-06-11):** ran a 4-reviewer adversarial audit of ALL Phase 1 code (chain-layer ABI/mismatch, Solidity, runtime, strategy/narration/eval). Contract↔ABI mismatches = **ZERO** (verified against live deployed contracts). Found + FIXED 3 launch-blockers — reconciler scanned from genesis (D-40 gate could never pass) → bounded log-based scan from deploy block 39799266 + chunked getLogs; recordSignal left orphans + aborted the tick on a decode throw → robust decode + per-signal isolation; same-tick multi-BUY double-spent USDC → sized off running balance — plus ~9 HIGH/MED (SELL dust-skip, UTC-day cap, noise-bot directional crossing, signalFidelity inversion fail-closed, format gate ≤2-sentence + leakage, /healthz error handler, tx-receipt timeouts, matchKey, thesis-push rebase) and LOWs, across **13 atomic fix commits**. Gates green: forge 31, tsc clean, vitest 119. NO deployed-contract source changed (preserves verified on-chain bytecode); documented-only: Ownable-unused, registerSource front-run (Phase-2), encodePriceSqrt approx.
 
 - **Phase 1 — Source + signals — COMPLETE (2026-06-11)** — 6/6 plans, D-40 acceptance gate passed (`reconcile --assert` matched 2 / orphan 0). Live-launch summary: 01-01 live venue + mocks + pools; 01-02 extended SourceRegistry; 01-03 built the `agent/` TypeScript cores (pure strategy + narration + eval); 01-04 built the chain bridge (`agent/src/chain/*` + `agent/scripts/registerIdentity.ts`) — the 5-field codec (D-40), QuoterV2 simulate read, the 2-tx hot path, the ERC-8004 mint one-shot (live mint DEFERRED to Plan 06); 01-05 assembled the runtime — `agent/src/index.ts` 30s poll loop (await recordSignalThenSwap then void narrateAndStore, NEVER awaited), `config.ts` fail-closed `assertConfig()` (W3), `store/thesisStore.ts` (D-09/D-37), `health.ts` /healthz (D-38), `scripts/reconcile.ts` (--assert D-40 acceptance gate, pure classifier), `scripts/noiseBot.ts` (separate EOA, D-24). Build-only: tsc clean + 81 tests green, no live chain run. Plan 06 has REDEPLOYED + verified the extended SourceRegistry (`0x9D23f4b25442D6FBA4529a3FD1F1b3B5B9e3F090`) and written it to addresses.json; the remaining 01-06 steps — publish AGENT_URI, live ERC-8004 mint + registerSource (so `assertConfig()` stops throwing), first live recordSignal→swap, `reconcile.ts --assert` orphan==0 acceptance gate (D-40), and always-on VPS hosting + UptimeRobot — are DONE: AGENT_URI published, ERC-8004 agentId 147 minted + registerSource, first live recordSignal→swap (`0xb9af78c1` → `0xa33b92bb`), `reconcile --assert` orphan==0 PASSED (D-40). Only always-on VPS hosting + UptimeRobot is DEFERRED by user decision (tracked in `01-HUMAN-UAT.md` / `01-VERIFICATION.md`). 5 runtime bugs fixed taking it live (registerIdentity entry-guard/.env-path/dotenv, noiseBot dotenv, thesisStore→Contents-API); verified 4/4 ROADMAP + 29/29 must-haves, forge 31 / vitest 119.
