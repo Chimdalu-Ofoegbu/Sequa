@@ -194,7 +194,7 @@ Phase mappings derived in `.planning/ROADMAP.md`. Every v1 requirement maps to e
 |---|---|---|---|
 | REQ-01 SourceRegistry | REQ-source-registry | Phase 0 (skeleton) → Phase 1 (signal path) | Complete |
 | REQ-02 FollowRegistry | REQ-follow-registry | Phase 0 (skeleton) → Phase 2 (mirror trigger) | Complete |
-| REQ-03 Non-custodial execution | REQ-non-custodial-execution | Phase 2 | Pending |
+| REQ-03 Non-custodial execution | REQ-non-custodial-execution | Phase 2 | On-chain complete (Plan 02-03 — `SequaExecutor.sol`: scoped allowance, kill switch, slippage floor, pinned router, `recipient=follower`); UI revocation + disclosure string → Phase 4 |
 | REQ-04 ERC-8004 reputation | REQ-erc8004-identity-reputation | Phase 3 | Pending |
 | REQ-05 Mirror engine | REQ-mirror-engine | Phase 2 | Pending |
 | REQ-06 Source agents | REQ-source-agents | Phase 1 | Pending |
