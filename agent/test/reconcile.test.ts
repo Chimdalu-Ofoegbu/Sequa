@@ -26,6 +26,68 @@ import { sourceRegistryAbi, univ3PoolAbi } from '../src/chain/abis';
 import { encodeSignal } from '../src/chain/reconcile-shared';
 import type { PoolAddresses } from '../src/chain/clients';
 
+// ── 02-02 Wave-0 RED additions (D-60/D-65) ──────────────────────────────────────────────────────
+// The source-vs-follower classifier extension lands in Plan 02-07 (`classifyFollowerSwaps`, which
+// extends SignalClass with 'capped' | 'zero-noop' | 'skip'), and `scaleBuyAmount` (the SAME pure
+// function the engine uses to size BUYs) lands in Plan 02-04 (src/engine/scaling.ts). Both are
+// UNRESOLVED at Wave 0, so the `describe('source-vs-follower classifier …')` block below is RED by
+// design — D-60 "same code, not reimplemented": the test rebuilds each follower's expected amountIn
+// with the engine's scaleBuyAmount, never a hand-rolled copy.
+//
+// IMPORTANT (why dynamic import): `../src/engine/scaling` is a not-yet-created MODULE. A static
+// `import … from '../src/engine/scaling'` fails MODULE RESOLUTION at file load and crashes the entire
+// test file's collection — which would take the 15 PRE-EXISTING (green) classifier + chain-I/O tests
+// down with it. Resolving it lazily inside each new `it` keeps those 15 green and scopes the RED to
+// exactly the new follower-classifier cases (the correct Wave-0 state per the plan's verification).
+/**
+ * A demo follower's on-chain context the 02-07 extended classifier reasons over (D-62/D-64).
+ * Mirrors the `FollowerContext` shape `classifyFollowerSwaps` will export from reconcile.ts; declared
+ * locally so this RED spec does not depend on that not-yet-exported type to even parse.
+ */
+interface FollowerContext {
+  address: Address;
+  capital: bigint;
+  mirroredAt: bigint;
+  active: boolean;
+  executor: Address;
+  baseline: bigint;
+}
+
+/** The follower-reconcile report shape the 02-07 `classifyFollowerSwaps` will return. */
+interface FollowerReport {
+  matched: number;
+  capped: number;
+  zeroNoop: number;
+  skip: number;
+  orphan: number;
+  signals: { signalId: string; class: string }[];
+}
+
+/**
+ * Lazily load the 02-04 engine scaler + the 02-07 follower classifier. Resolving these via dynamic
+ * import (rather than a top-level static import of the not-yet-created `../src/engine/scaling` MODULE)
+ * keeps the file collectible so the 15 pre-existing tests stay green; each new `it` awaiting this loader
+ * is RED until both targets land (the correct Wave-0 state).
+ */
+async function loadFollowerClassifier(): Promise<{
+  classifyFollowerSwaps: (
+    signals: readonly RecordedSignal[],
+    invalidatedIds: ReadonlySet<string>,
+    swaps: readonly SettledSwap[],
+    follower: FollowerContext,
+  ) => FollowerReport;
+  scaleBuyAmount: (sourceAmountIn: bigint, followerCapital: bigint, sourceBaseline: bigint) => { amountIn: bigint; capped: boolean };
+}> {
+  const [reconcileMod, scalingMod] = await Promise.all([
+    import('../scripts/reconcile'),
+    import('../src/engine/scaling'),
+  ]);
+  return {
+    classifyFollowerSwaps: (reconcileMod as Record<string, unknown>).classifyFollowerSwaps as never,
+    scaleBuyAmount: (scalingMod as Record<string, unknown>).scaleBuyAmount as never,
+  };
+}
+
 // Stable mock token addresses (checksum-irrelevant — matchKey lowercases).
 const USDC = '0xAa606f127F0b40C2ab1ba47498d23C4C769C680E' as Address;
 const WMNT = '0x55dAF03C1690a8E13cB1348d9693Cd25E89F74da' as Address;
@@ -302,5 +364,122 @@ describe('reconciler chain I/O — bounded, chunked log scans (Fix 9)', () => {
     const pub = { getLogs } as unknown as PublicClient;
     const signals = await fetchRecordedSignals(pub, REGISTRY, 42n, 39_799_266n, 39_799_300n);
     expect(signals).toEqual([]);
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════════
+//  SOURCE-vs-FOLLOWER CLASSIFIER (D-60 / D-65) — Wave-0 RED additions.
+//  ─────────────────────────────────────────────────────────────────────────────────────────────
+//  The Phase-1 `classify` matches a source signal to the OPERATOR's own swap on the SAME amount.
+//  The Phase-2 follower reconcile is different: a follower's swap `amountIn` is the SCALED amount
+//  (D-50), so the classifier must rebuild each follower's expected `amountIn` with the SAME pure
+//  `scaleBuyAmount` the engine uses (D-60 "same code, not reimplemented"), then bucket each source
+//  signal per follower as:
+//    - 'matched'   : the follower's swap amountIn === scaleBuyAmount(...).amountIn (capped:false)
+//    - 'capped'    : same, but scaleBuyAmount(...).capped === true (a clamped BUY) — NOT an orphan
+//    - 'zero-noop' : a SELL with no follower swap because the follower's balance was zero — NOT orphan
+//    - 'skip'      : a forward-only-excluded signal (signal.timestamp < follower.mirroredAt) — NOT orphan
+//    - 'orphan'    : a follower swap with no matching scaled signal, OR a signal the active funded
+//                    follower SHOULD have mirrored but did not — IS an orphan (so --assert can fail).
+//  This block calls `classifyFollowerSwaps` (lands in 02-07) and imports `scaleBuyAmount` (lands in
+//  02-04) — both UNRESOLVED at Wave 0, so every assertion here is RED by design. The fixture-array,
+//  no-network discipline of the existing classifier suite is preserved (sig()/swap() helpers reused).
+// ═════════════════════════════════════════════════════════════════════════════════════════════════
+
+const SEQUA_EXECUTOR = '0x5E90A0000000000000000000000000000000Eecc' as Address;
+const SOURCE_BASELINE = 10_000_000000n; // 10,000 USDC 6-dec (D-50/D-11) — the scaling denominator.
+
+/** A demo follower's on-chain context the extended classifier reasons over (D-62/D-64). */
+function follower(
+  address: Address,
+  capital: bigint,
+  mirroredAt: bigint,
+  overrides: Partial<FollowerContext> = {},
+): FollowerContext {
+  return {
+    address,
+    capital,
+    mirroredAt,
+    active: true,
+    executor: SEQUA_EXECUTOR,
+    baseline: SOURCE_BASELINE,
+    ...overrides,
+  };
+}
+
+const FOLLOWER_A = '0x000000000000000000000000000000000000A001' as Address;
+
+describe('source-vs-follower classifier (D-60/D-65)', () => {
+  it("classifies a CAPPED BUY (scaleBuyAmount(...).capped===true) as 'capped', NOT 'orphan'", async () => {
+    const { classifyFollowerSwaps, scaleBuyAmount } = await loadFollowerClassifier(); // RED until 02-04/02-07
+    // Source BUY of 20,000 USDC; follower committed only 5,000 → scaled raw 10,000 > capital → clamp.
+    const sourceAmountIn = 20_000_000000n;
+    const capital = 5_000_000000n;
+    const expected = scaleBuyAmount(sourceAmountIn, capital, SOURCE_BASELINE);
+    expect(expected.capped).toBe(true); // sanity: this IS a capped scenario
+    expect(expected.amountIn).toBe(capital); // clamped to committed capital
+
+    const signals = [sig('1', USDC, WMNT, sourceAmountIn, 100n)]; // a BUY (USDC in)
+    // the follower's settled swap is the SCALED, clamped amountIn (== capital):
+    const swaps = [swap(USDC, WMNT, expected.amountIn, 101n)];
+    const f = follower(FOLLOWER_A, capital, 0n);
+
+    const report = classifyFollowerSwaps(signals, new Set(), swaps, f);
+
+    expect(report.capped).toBe(1);
+    expect(report.orphan).toBe(0); // a clamped BUY is honest, NOT an orphan
+    expect(report.signals[0]).toMatchObject({ signalId: '1', class: 'capped' });
+  });
+
+  it("classifies a zero-balance SELL no-op as 'zero-noop', NOT 'orphan' (D-51)", async () => {
+    const { classifyFollowerSwaps } = await loadFollowerClassifier(); // RED until 02-04/02-07
+    // A SELL signal (USDC is the tokenOut). The follower held zero of the base token → the engine
+    // skipped (D-51), so there is NO follower swap — this is honest, not a missed mirror.
+    const signals = [sig('2', WMNT, USDC, 7n, 100n)]; // a SELL (USDC out)
+    const swaps: SettledSwap[] = []; // no follower swap: balance was zero → no-op skip
+    const f = follower(FOLLOWER_A, 5_000_000000n, 0n);
+
+    const report = classifyFollowerSwaps(signals, new Set(), swaps, f);
+
+    expect(report.zeroNoop).toBe(1);
+    expect(report.orphan).toBe(0); // a zero-balance SELL skip is NOT an orphan
+    expect(report.signals[0]).toMatchObject({ signalId: '2', class: 'zero-noop' });
+  });
+
+  it("classifies a forward-only-EXCLUDED signal (signal.ts < follower.mirroredAt) as 'skip', NOT 'orphan' (D-62)", async () => {
+    const { classifyFollowerSwaps } = await loadFollowerClassifier(); // RED until 02-04/02-07
+    // The signal predates the follow (signalTimestamp 1_700_000_000 < mirroredAt 1_700_000_500),
+    // so the engine correctly never mirrored it — forward-only excludes it (no backfill). It must
+    // NOT count as an orphan even though there is no follower swap.
+    const signals: (RecordedSignal & { timestamp: bigint })[] = [
+      { ...sig('3', USDC, METH, 1_000_000n, 100n), timestamp: 1_700_000_000n },
+    ];
+    const swaps: SettledSwap[] = []; // excluded → no swap expected
+    const f = follower(FOLLOWER_A, 5_000_000000n, 1_700_000_500n); // followed AFTER the signal
+
+    const report = classifyFollowerSwaps(signals, new Set(), swaps, f);
+
+    expect(report.skip).toBe(1);
+    expect(report.orphan).toBe(0); // a forward-only exclusion is NOT an orphan
+    expect(report.signals[0]).toMatchObject({ signalId: '3', class: 'skip' });
+  });
+
+  it('counts a TRUE orphan: an in-window signal the active funded follower SHOULD have mirrored but did not (so --assert still fails)', async () => {
+    const { classifyFollowerSwaps, scaleBuyAmount } = await loadFollowerClassifier(); // RED until 02-04/02-07
+    // A BUY at/after the follow, follower funded + active, but NO follower swap exists for the
+    // scaled amount → a genuine missed mirror → orphan → would fail the D-65 --assert gate.
+    const capital = 5_000_000000n;
+    const signals: (RecordedSignal & { timestamp: bigint })[] = [
+      { ...sig('4', USDC, WMNT, 3000_000000n, 100n), timestamp: 1_700_001_000n }, // after mirroredAt
+    ];
+    const expected = scaleBuyAmount(3000_000000n, capital, SOURCE_BASELINE); // what the follower OWED
+    expect(expected.amountIn).toBeGreaterThan(0n); // a real, sizeable mirror was owed
+    const swaps: SettledSwap[] = []; // ...but the follower never swapped it → orphan
+    const f = follower(FOLLOWER_A, capital, 1_700_000_500n);
+
+    const report = classifyFollowerSwaps(signals, new Set(), swaps, f);
+
+    expect(report.orphan).toBe(1); // the D-65 gate must still be able to FAIL on a real miss
+    expect(report.signals[0]).toMatchObject({ signalId: '4', class: 'orphan' });
   });
 });
