@@ -57,8 +57,12 @@ export class SignalDecodeError extends Error {
  * waitForReceipt — waitForTransactionReceipt with a bounded timeout + a small retry so a momentarily
  * slow RPC does not abort the flow, but a genuinely stuck tx cannot block forever. Rejects after the
  * last attempt times out (the caller decides record/swap/invalidate semantics).
+ *
+ * Exported so the Phase-2 engine dispatch path (engine/dispatch.ts) reuses this ONE bounded helper
+ * instead of a bare `waitForTransactionReceipt` (the Phase-1 Pitfall-5 lesson — a stuck mirror tx
+ * must not wedge the dispatch loop forever).
  */
-async function waitForReceipt(
+export async function waitForReceipt(
   pub: PublicClient,
   hash: Hex,
   timeout: number = RECEIPT_TIMEOUT_MS,
