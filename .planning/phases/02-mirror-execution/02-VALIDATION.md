@@ -21,7 +21,7 @@ created: 2026-06-12
 | **Framework (contracts)** | Foundry `forge test` (forge-std `Test`), solc 0.8.28 |
 | **Framework (engine)** | vitest ^2.1.8 (no separate config — uses defaults, as Phase 1) |
 | **Config file** | `foundry.toml` (contracts); none for vitest |
-| **Quick run command** | `forge test --match-contract SequaExecutorTest` (contracts) · `cd agent && npx vitest run engine/` (engine pure units) |
+| **Quick run command** | `forge test --match-contract SequaExecutorTest` (contracts) · `cd agent && npx vitest run src/engine/` (engine pure units) |
 | **Full suite command** | `forge test` (all 31+ Forge tests) · `cd agent && npx vitest run` (all 119+ TS tests) |
 | **Estimated runtime** | < 30 seconds (quick) · ~1–2 min (full both suites) |
 
@@ -29,7 +29,7 @@ created: 2026-06-12
 
 ## Sampling Rate
 
-- **After every task commit:** `forge test --match-contract SequaExecutorTest` (contract changes) or `cd agent && npx vitest run engine/` (engine changes) — both < 30s.
+- **After every task commit:** `forge test --match-contract SequaExecutorTest` (contract changes) or `cd agent && npx vitest run src/engine/` (engine changes) — both < 30s.
 - **After every plan wave:** `forge test` + `cd agent && npx vitest run` (full suites green).
 - **Before `/gsd-verify-work`:** Full suites green **AND** the live `reconcile.ts --assert` per-follower 1:1 gate passes (orphan == 0) for the 2-follower demo (D-65).
 - **Max feedback latency:** 30 seconds (per-task).
@@ -48,11 +48,11 @@ created: 2026-06-12
 | Kill switch halts execution; `approve(executor,0)` still revokes | REQ-03 | D-58 | T-DoS (trapped funds) | Paused → reverts; self-revoke always works | unit (Forge) | `forge test --match-test test_executeTrade_revertsWhenPaused` | ❌ W0 | ⬜ pending |
 | Slippage floor honored (`amountOutMinimum`) | REQ-03 | D-54 | T-tampering (sandwich) | Reverts below `minAmountOut` | unit (Forge) | `forge test --match-test test_executeTrade_respectsMinOut` | ❌ W0 | ⬜ pending |
 | Router is pinned (immutable/whitelisted); dead FusionX rejected | REQ-03 | D-43/DEC-001 | T-tampering (fund redirect) | Only the verified UniV3-fork router | unit (Forge) | `forge test --match-test test_router_isPinned` | ❌ W0 | ⬜ pending |
-| Proportional scaling is deterministic, floors, clamps, sets `capped` | REQ-05 | D-50 | — | No float drift; never exceeds committed capital | unit (vitest) | `cd agent && npx vitest run engine/scaling.test.ts` | ❌ W0 | ⬜ pending |
-| SELL of zero/dust balance → no-op skip | REQ-05 | D-51 | — | Idempotent; graceful no-op | unit (vitest) | `cd agent && npx vitest run engine/dispatch.test.ts` | ❌ W0 | ⬜ pending |
-| Cursor advances only after all followers attempted (BUY not idempotent) | REQ-05 | D-61 | T-correctness (double-pull) | No re-dispatch of attempted BUYs on restart | unit (vitest) | `cd agent && npx vitest run engine/cursor.test.ts` | ❌ W0 | ⬜ pending |
-| Forward-only filter uses signal `timestamp`, not block number | REQ-05 | D-62 | — | `mirroredAt` (uint64 timestamp) compared to signal timestamp | unit (vitest) | `cd agent && npx vitest run engine/followers.test.ts` | ❌ W0 | ⬜ pending |
-| Per-follower 1:1 reconcile classifier (matched/capped/no-op/skip/orphan) | REQ-02/05 | D-60/D-65 | — | Same `scaleBuyAmount` rebuilds match keys | unit (vitest) | `cd agent && npx vitest run reconcile.test.ts` | ⚠️ extend | ⬜ pending |
+| Proportional scaling is deterministic, floors, clamps, sets `capped` | REQ-05 | D-50 | — | No float drift; never exceeds committed capital | unit (vitest) | `cd agent && npx vitest run src/engine/scaling.test.ts` | ❌ W0 | ⬜ pending |
+| SELL of zero/dust balance → no-op skip | REQ-05 | D-51 | — | Idempotent; graceful no-op | unit (vitest) | `cd agent && npx vitest run src/engine/dispatch.test.ts` | ❌ W0 | ⬜ pending |
+| Cursor advances only after all followers attempted (BUY not idempotent) | REQ-05 | D-61 | T-correctness (double-pull) | No re-dispatch of attempted BUYs on restart | unit (vitest) | `cd agent && npx vitest run src/engine/cursor.test.ts` | ❌ W0 | ⬜ pending |
+| Forward-only filter uses signal `timestamp`, not block number | REQ-05 | D-62 | — | `mirroredAt` (uint64 timestamp) compared to signal timestamp | unit (vitest) | `cd agent && npx vitest run src/engine/followers.test.ts` | ❌ W0 | ⬜ pending |
+| Per-follower 1:1 reconcile classifier (matched/capped/no-op/skip/orphan) | REQ-02/05 | D-60/D-65 | — | Same `scaleBuyAmount` rebuilds match keys | unit (vitest) | `cd agent && npx vitest run test/reconcile.test.ts` | ⚠️ extend | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
