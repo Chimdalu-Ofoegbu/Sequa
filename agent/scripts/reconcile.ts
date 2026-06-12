@@ -19,9 +19,15 @@
 
 import { decodeEventLog, getAbiItem, getAddress, type Address, type Hex, type PublicClient } from 'viem';
 import { assertConfig } from '../src/config';
-import { makePublicClient, operatorAccount, loadAddresses, type PoolAddresses } from '../src/chain/clients';
-import { sourceRegistryAbi, univ3PoolAbi } from '../src/chain/abis';
+import { makePublicClient, operatorAccount, loadAddresses, requireFollowRegistry, type PoolAddresses } from '../src/chain/clients';
+import { sourceRegistryAbi, univ3PoolAbi, followRegistryAbi } from '../src/chain/abis';
 import { decodeSignal, matchKey } from '../src/chain/reconcile-shared';
+// D-60: import the SAME pure scaler the engine uses to size mirrored BUYs (engine/scaling.ts). The
+// follower reconcile rebuilds each follower's expected amountIn with THIS imported function — NEVER a
+// hand-rolled copy of the scaling math (the acceptance grep asserts zero local re-definition or inline
+// baseline arithmetic in this file; the scaler lives in exactly one place, engine/scaling.ts).
+import { scaleBuyAmount } from '../src/engine/scaling';
+import { SOURCE_BASELINE } from '../src/engine/engineConfig';
 import { isEntry } from '../src/isEntry';
 
 /** The typed SignalRecorded / SignalInvalidated event items (for getLogs `event:`). */
@@ -81,6 +87,13 @@ export interface RecordedSignal {
   amountIn: bigint;
   /** block number the recordSignal tx landed in (for the best-effort ordering check, D-34). */
   recordBlock: bigint;
+  /**
+   * The signal's emit time — a uint64 **block.timestamp** from SignalRecorded (NOT a block number,
+   * Pitfall 5). OPTIONAL: the Phase-1 source classifier never needs it; the Phase-2 follower classifier
+   * uses it for the D-62 forward-only gate (compare to follower.mirroredAt, also a block.timestamp). A
+   * signal with no timestamp is treated as in-window (the gate cannot exclude what it cannot time).
+   */
+  timestamp?: bigint;
 }
 
 /** A settled swap by the operator EOA (recovered from pool Swap events, recipient == operator). */
@@ -92,8 +105,15 @@ export interface SettledSwap {
   swapBlock: bigint;
 }
 
-/** The per-signal classification outcome. */
-export type SignalClass = 'matched' | 'invalidated' | 'orphan';
+/**
+ * The per-signal classification outcome.
+ *   - matched / invalidated / orphan : the Phase-1 SOURCE-vs-operator buckets (D-40).
+ *   - capped     : a follower BUY that scaled OVER its committed capital and was clamped (D-50) — a
+ *                  faithful, honest mirror, NOT an orphan (Phase-2 follower reconcile, D-65).
+ *   - zero-noop  : a follower SELL with no swap because the follower's balance was zero (D-51) — honest.
+ *   - skip       : a forward-only-excluded signal (signal.timestamp < follower.mirroredAt, D-62) — honest.
+ */
+export type SignalClass = 'matched' | 'invalidated' | 'orphan' | 'capped' | 'zero-noop' | 'skip';
 
 export interface ClassifiedSignal {
   signalId: string;
@@ -201,6 +221,205 @@ export function classify(
 }
 
 // ---------------------------------------------------------------------------------------------
+//  SOURCE-vs-FOLLOWER CLASSIFIER (D-60 / D-65) — the Phase-2 per-follower reconcile core.
+//  ─────────────────────────────────────────────────────────────────────────────────────────
+//  The Phase-1 `classify` (above) matches a source signal to the OPERATOR's own swap on the SAME
+//  amount. The Phase-2 follower reconcile is different: a follower's swap `amountIn` is the SCALED
+//  amount (D-50), so we rebuild each follower's expected `amountIn` with the SAME pure `scaleBuyAmount`
+//  the engine's dispatch path uses (D-60 — "same code, not reimplemented"; the import at the top of
+//  this file, NEVER a copy of the baseline math here), then bucket each source signal PER FOLLOWER:
+//    - 'matched'   : a BUY whose follower swap amountIn === scaleBuyAmount(...).amountIn, capped:false
+//    - 'capped'    : same, but scaleBuyAmount(...).capped === true (a clamped-to-capital BUY) — honest
+//    - 'zero-noop' : a SELL with no follower swap (the follower's balance was zero, D-51) — honest
+//    - 'skip'      : a forward-only-excluded signal (signal.timestamp < follower.mirroredAt, D-62)
+//    - 'orphan'    : a funded, in-window, active follower that SHOULD have mirrored but did not — the
+//                    ONLY bucket that fails `--assert` (the D-65 gate must still be able to FAIL).
+//  This is PURE (fixture-array, no network) so reconcile.test.ts unit-tests it like `classify`.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * A demo follower's on-chain context the per-follower classifier reasons over (D-62/D-64). Mirrors the
+ * FollowRegistry.followState shape (capital, executor, mirroredAt, active) plus the scaling baseline.
+ * `mirroredAt` and a signal's `timestamp` are BOTH uint64 block.timestamps (Pitfall 5) — the forward-only
+ * gate compares them directly, never a block number.
+ */
+export interface FollowerContext {
+  address: Address;
+  /** committed USDC capital (6-dec raw) — the BUY scale numerator side + the clamp ceiling (D-50). */
+  capital: bigint;
+  /** the follow's block.timestamp (D-62 forward-only gate) — compared to signal.timestamp, not a block. */
+  mirroredAt: bigint;
+  active: boolean;
+  /** the executor this follower authorized (must be the live SequaExecutor to be reconciled). */
+  executor: Address;
+  /** the scaling denominator (SOURCE_BASELINE) — passed in so the classifier stays pure + injectable. */
+  baseline: bigint;
+}
+
+/** The per-follower reconcile report — the Phase-2 analogue of ReconcileReport (D-60/D-65). */
+export interface FollowerReport {
+  matched: number;
+  capped: number;
+  zeroNoop: number;
+  skip: number;
+  orphan: number;
+  signals: { signalId: string; class: SignalClass }[];
+}
+
+/**
+ * The USDC (quote) leg used by the follower classifier to tell a BUY (tokenIn == USDC) from a SELL
+ * (tokenOut == USDC). It is a GLOBAL property of the locked USDC-quoted pair set (there is exactly one
+ * USDC), so it is resolved ONCE from the repo-root addresses.json (a file read — NO network, safe in
+ * the pure unit tests, whose USDC fixture is the SAME addresses.json USDC). Cached after first read;
+ * `setReconcileUsdcLeg` lets the CLI (or a test) inject an explicit leg without touching disk.
+ */
+let usdcLegCache: Address | undefined;
+let usdcLegResolved = false;
+
+/** Inject the USDC leg explicitly (the CLI passes addresses.json's USDC; tests may override). */
+export function setReconcileUsdcLeg(usdc: Address | undefined): void {
+  usdcLegCache = usdc === undefined ? undefined : getAddress(usdc);
+  usdcLegResolved = usdc !== undefined;
+}
+
+/** Resolve the USDC leg, caching the addresses.json read. Returns undefined only if the file is absent. */
+function reconcileUsdcLeg(): Address | undefined {
+  if (usdcLegResolved) return usdcLegCache;
+  try {
+    usdcLegCache = getAddress(loadAddresses().tokens.usdc);
+  } catch {
+    usdcLegCache = undefined; // no addresses.json (unexpected) — direction falls back to the BUY path
+  }
+  usdcLegResolved = true;
+  return usdcLegCache;
+}
+
+/** A BUY spends USDC (tokenIn == USDC); a SELL realizes USDC (tokenOut == USDC) — the engine's rule. */
+function isSellSignal(sig: RecordedSignal): boolean {
+  const usdc = reconcileUsdcLeg();
+  if (usdc === undefined) return false; // can't resolve USDC → treat as BUY (conservative: can orphan)
+  return getAddress(sig.tokenOut) === usdc;
+}
+
+/**
+ * classifyFollowerSwaps — THE PURE PER-FOLLOWER CLASSIFIER (D-60/D-65). Given the source signals, the
+ * invalidated-id set, the FOLLOWER's settled swaps (from fetchOperatorSwaps with recipient = follower),
+ * and the follower's context, bucket each source signal for THIS follower. No network — reconcile.test.ts
+ * feeds it fixture arrays (the same discipline as `classify`). The only disk touch is the cached USDC-leg
+ * read used purely to classify BUY vs SELL direction (no chain I/O).
+ *
+ * For each non-invalidated, in-window source signal (forward-only gate D-62 first):
+ *   - BUY  (tokenIn == USDC): rebuild the follower's expected amountIn with the IMPORTED `scaleBuyAmount`
+ *     (D-60 — same code, not reimplemented). A scaled amount of 0 is the engine's no-op skip →
+ *     'zero-noop'. Otherwise look for a follower swap on matchKey(tokenIn, tokenOut, expected.amountIn) →
+ *     'matched' ('capped' if expected.capped). A funded, active in-window BUY with NO matching swap is a
+ *     genuine missed mirror → 'orphan' (the ONLY bucket that fails --assert, D-65).
+ *   - SELL (tokenOut == USDC): the follower flat-sells 100% of its OWN balance, so the scaled-amount key
+ *     does not apply. Presence of a follower swap on the (tokenIn, tokenOut) pair → 'matched'; ABSENCE is
+ *     the honest zero-balance no-op (D-51) → 'zero-noop' (idempotent — a missing SELL is NOT an orphan).
+ *
+ * `--assert` keys off `orphan` ONLY, exactly as the Phase-1 gate does.
+ */
+export function classifyFollowerSwaps(
+  signals: readonly RecordedSignal[],
+  invalidatedIds: ReadonlySet<string>,
+  swaps: readonly SettledSwap[],
+  follower: FollowerContext,
+): FollowerReport {
+  // index the FOLLOWER's settled swaps two ways, each slot consumed at most once:
+  //   - by exact scaled key (tokenIn, tokenOut, amountIn) for the BUY match
+  //   - by ordered pair (tokenIn, tokenOut) for the SELL presence check (the amount is the follower's
+  //     own balance, not a scaled key)
+  const swapsByKey = new Map<string, { used: boolean }[]>();
+  const swapsByPair = new Map<string, { used: boolean }[]>();
+  for (const s of swaps) {
+    const slot = { used: false };
+    const key = matchKey(s.tokenIn, s.tokenOut, s.amountIn);
+    (swapsByKey.get(key) ?? swapsByKey.set(key, []).get(key)!).push(slot);
+    const pair = `${s.tokenIn.toLowerCase()}:${s.tokenOut.toLowerCase()}`;
+    (swapsByPair.get(pair) ?? swapsByPair.set(pair, []).get(pair)!).push(slot);
+  }
+
+  const out: { signalId: string; class: SignalClass }[] = [];
+  let matched = 0;
+  let capped = 0;
+  let zeroNoop = 0;
+  let skip = 0;
+  let orphan = 0;
+
+  for (const sig of signals) {
+    // An invalidated source signal is honest at the source layer (D-30) — never a follower orphan.
+    if (invalidatedIds.has(sig.signalId)) {
+      skip += 1;
+      out.push({ signalId: sig.signalId, class: 'skip' });
+      continue;
+    }
+
+    // (1) Forward-only gate (D-62): a signal that predates the follow was correctly never mirrored
+    //     (mirroredAt + signal.timestamp are BOTH block.timestamps — Pitfall 5, compared directly).
+    if (sig.timestamp !== undefined && sig.timestamp < follower.mirroredAt) {
+      skip += 1;
+      out.push({ signalId: sig.signalId, class: 'skip' });
+      continue;
+    }
+
+    const pair = `${sig.tokenIn.toLowerCase()}:${sig.tokenOut.toLowerCase()}`;
+
+    // (2) SELL (tokenOut == USDC): flat-sell 100% of the follower's OWN balance — no scaled key applies.
+    //     A follower swap on the pair → matched; absence → the honest zero-balance no-op (D-51), NOT an
+    //     orphan (the SELL branch is idempotent — a missing SELL is honest).
+    if (isSellSignal(sig)) {
+      const sellSlot = swapsByPair.get(pair)?.find((c) => !c.used);
+      if (sellSlot) {
+        sellSlot.used = true;
+        matched += 1;
+        out.push({ signalId: sig.signalId, class: 'matched' });
+      } else {
+        zeroNoop += 1;
+        out.push({ signalId: sig.signalId, class: 'zero-noop' });
+      }
+      continue;
+    }
+
+    // (3) BUY (tokenIn == USDC): rebuild the follower's expected amountIn with the IMPORTED scaleBuyAmount
+    //     (D-60 — same code as the engine, never reimplemented), then match on the scaled key.
+    const expected = scaleBuyAmount(sig.amountIn, follower.capital, follower.baseline);
+    if (expected.amountIn === 0n) {
+      // a BUY that scaled to nothing (tiny source × sub-baseline capital) → the engine skipped → no-op.
+      zeroNoop += 1;
+      out.push({ signalId: sig.signalId, class: 'zero-noop' });
+      continue;
+    }
+    const buyKey = matchKey(sig.tokenIn, sig.tokenOut, expected.amountIn);
+    const buySlot = swapsByKey.get(buyKey)?.find((c) => !c.used);
+    if (buySlot) {
+      buySlot.used = true; // the same slot is shared with swapsByPair → consumed once across both views.
+      if (expected.capped) {
+        capped += 1;
+        out.push({ signalId: sig.signalId, class: 'capped' });
+      } else {
+        matched += 1;
+        out.push({ signalId: sig.signalId, class: 'matched' });
+      }
+      continue;
+    }
+
+    // A funded, active, in-window BUY with NO matching follower swap is a genuine missed mirror → orphan
+    // (the D-65 gate must still be able to FAIL). An inactive follower never owed a mirror, so a missing
+    // swap there is not an orphan; the live CLI only reconciles active followers, but guard it here too.
+    if (follower.active) {
+      orphan += 1;
+      out.push({ signalId: sig.signalId, class: 'orphan' });
+    } else {
+      skip += 1;
+      out.push({ signalId: sig.signalId, class: 'skip' });
+    }
+  }
+
+  return { matched, capped, zeroNoop, skip, orphan, signals: out };
+}
+
+// ---------------------------------------------------------------------------------------------
 //  CHAIN I/O (walks the registry logs + the operator's swaps). Kept OUT of the pure classifier.
 // ---------------------------------------------------------------------------------------------
 
@@ -226,7 +445,7 @@ export async function fetchRecordedSignals(
       topics: log.topics as [Hex, ...Hex[]],
     });
     if (parsed.eventName !== 'SignalRecorded') continue;
-    const args = parsed.args as { signalId: bigint; signal: Hex };
+    const args = parsed.args as { signalId: bigint; signal: Hex; timestamp: bigint };
     const decoded = decodeSignal(args.signal); // shared codec (D-40)
     out.push({
       signalId: args.signalId.toString(),
@@ -234,6 +453,8 @@ export async function fetchRecordedSignals(
       tokenOut: decoded.tokenOut,
       amountIn: decoded.amountIn,
       recordBlock: log.blockNumber ?? 0n,
+      // the signal's uint64 block.timestamp — the D-62 forward-only gate compares it to follower.mirroredAt.
+      timestamp: args.timestamp,
     });
   }
   return out;
@@ -336,12 +557,65 @@ export async function fetchOperatorSwaps(
   return out;
 }
 
+/**
+ * fetchFollowerContexts — read the live FollowRegistry for the agentId's followers and project each into
+ * the FollowerContext the per-follower classifier consumes (D-55/D-62). Reads `followersOf(agentId)` then
+ * per-follower `followState(agentId, follower) → (capital, executor, mirroredAt, active)`. The `baseline`
+ * is the SAME SOURCE_BASELINE the engine scales against (D-50). If `--follower 0x..,0x..` is passed, the
+ * scan is restricted to that explicit list (the demo runbook); otherwise it reconciles every follower the
+ * registry returns. Read-only — no signing.
+ */
+export async function fetchFollowerContexts(
+  pub: PublicClient,
+  followRegistry: Address,
+  agentId: bigint,
+  baseline: bigint,
+  only?: readonly Address[],
+): Promise<FollowerContext[]> {
+  const all = (await pub.readContract({
+    address: followRegistry,
+    abi: followRegistryAbi,
+    functionName: 'followersOf',
+    args: [agentId],
+  })) as readonly Address[];
+
+  const onlySet = only && only.length > 0 ? new Set(only.map((a) => getAddress(a))) : undefined;
+  const targets = onlySet ? all.filter((f) => onlySet.has(getAddress(f))) : all;
+
+  const out: FollowerContext[] = [];
+  for (const f of targets) {
+    const [capital, executor, mirroredAt, active] = (await pub.readContract({
+      address: followRegistry,
+      abi: followRegistryAbi,
+      functionName: 'followState',
+      args: [agentId, f],
+    })) as [bigint, Address, bigint, boolean];
+    out.push({ address: getAddress(f), capital, mirroredAt, active, executor: getAddress(executor), baseline });
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------
 //  CLI ENTRY
 // ---------------------------------------------------------------------------------------------
 
+/** Parse an optional `--follower 0x..,0x..` (or repeated `--follower 0x..`) CLI restriction list. */
+function parseFollowerArg(argv: readonly string[]): Address[] {
+  const out: Address[] = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--follower' && argv[i + 1]) {
+      for (const part of argv[i + 1]!.split(',')) {
+        const a = part.trim();
+        if (a.length > 0) out.push(getAddress(a));
+      }
+    }
+  }
+  return out;
+}
+
 async function main(): Promise<void> {
   const assertMode = process.argv.includes('--assert');
+  const followerArg = parseFollowerArg(process.argv);
 
   // W3 fail-closed guard — refuse to reconcile against an unset agentId/registry (no silent no-op).
   const cfg = assertConfig();
@@ -363,6 +637,9 @@ async function main(): Promise<void> {
   const chunk = reconcileBlockChunk();
   const latest = await pub.getBlockNumber();
 
+  // Pin the USDC leg the follower classifier uses for BUY/SELL direction (from addresses.json, D-50).
+  setReconcileUsdcLeg(addrs.tokens.usdc);
+
   const [signals, invalidatedIds] = await Promise.all([
     fetchRecordedSignals(pub, cfg.sourceRegistry, cfg.agentId, fromBlock, latest, chunk),
     fetchInvalidatedIds(pub, cfg.sourceRegistry, cfg.agentId, fromBlock, latest, chunk),
@@ -371,7 +648,7 @@ async function main(): Promise<void> {
 
   const report = classify(signals, invalidatedIds, swaps);
 
-  // JSON report + per-signal table.
+  // ── SOURCE report (Phase-1 D-40 gate, unchanged contract Phase 4 reads) ──────────────────────────
   console.log(JSON.stringify({ matched: report.matched, invalidated: report.invalidated, orphan: report.orphan, total: report.total, orderingViolations: report.orderingViolations }, null, 2));
   console.table(
     report.signals.map((s) => ({ signalId: s.signalId, class: s.class, orderingOk: s.orderingOk ?? '' })),
@@ -381,14 +658,62 @@ async function main(): Promise<void> {
     console.warn({ event: 'ordering_anomaly', count: report.orderingViolations, note: 'matched swap block < recordSignal block (D-34 best-effort)' });
   }
 
-  // --assert: exit NON-ZERO if any NON-invalidated signal is an orphan (the D-40 gate).
+  // ── PER-FOLLOWER reconcile (Phase-2 D-60/D-65 — source fill vs follower fill side-by-side) ────────
+  // Only runs when a live FollowRegistry is configured (and, for the demo, when followers exist). The
+  // source `report` above is unaffected — Phase 4 still reads the same source JSON + table.
+  let followerOrphans = 0;
+  const followerReports: { follower: Address; report: FollowerReport }[] = [];
+  if (addrs.followRegistry) {
+    const followRegistry = requireFollowRegistry(addrs);
+    const followers = await fetchFollowerContexts(pub, followRegistry, cfg.agentId, SOURCE_BASELINE, followerArg);
+
+    // Build a quick source-fill lookup (signalId → source amountIn) for the side-by-side render.
+    const sourceFill = new Map<string, bigint>(signals.map((s) => [s.signalId, s.amountIn]));
+
+    for (const f of followers) {
+      // The follower's OWN settled swaps — REUSE fetchOperatorSwaps with recipient = the follower (D-60).
+      const followerSwaps = await fetchOperatorSwaps(pub, addrs.pools, f.address, fromBlock, latest, chunk);
+      const fReport = classifyFollowerSwaps(signals, invalidatedIds, followerSwaps, f);
+      followerReports.push({ follower: f.address, report: fReport });
+      followerOrphans += fReport.orphan;
+
+      // Side-by-side: for each classified signal, show the SOURCE fill vs the deterministically-scaled
+      // FOLLOWER fill (the on-camera trust signal, D-50) — the expected scaled amount the engine would size.
+      const fillByKey = new Map<string, bigint>();
+      for (const s of followerSwaps) fillByKey.set(matchKey(s.tokenIn, s.tokenOut, s.amountIn), s.amountIn);
+      console.log({ event: 'follower_reconcile', follower: f.address, capital: f.capital.toString(), active: f.active, ...followerCounts(fReport) });
+      console.table(
+        fReport.signals.map((s) => {
+          const srcAmt = sourceFill.get(s.signalId);
+          const expected = srcAmt !== undefined ? scaleBuyAmount(srcAmt, f.capital, f.baseline) : undefined;
+          return {
+            signalId: s.signalId,
+            class: s.class,
+            sourceFill: srcAmt?.toString() ?? '',
+            followerFill: expected ? expected.amountIn.toString() : '',
+            capped: expected ? expected.capped : '',
+          };
+        }),
+      );
+    }
+  }
+
+  const totalOrphan = report.orphan + followerOrphans;
+
+  // --assert: exit NON-ZERO if ANY non-invalidated source signal OR any per-follower mirror is an orphan
+  // (the combined D-40 source gate + D-65 follower gate). Orphan-ONLY — capped/zero-noop/skip never fail.
   if (assertMode) {
-    if (report.orphan > 0) {
-      console.error({ event: 'reconcile_assert_failed', orphan: report.orphan, note: 'non-invalidated signals with no settled swap (D-40 gate FAILED)' });
+    if (totalOrphan > 0) {
+      console.error({ event: 'reconcile_assert_failed', sourceOrphan: report.orphan, followerOrphan: followerOrphans, note: 'orphans present (D-40/D-65 gate FAILED)' });
       process.exit(1);
     }
-    console.log({ event: 'reconcile_assert_passed', orphan: 0, matched: report.matched, invalidated: report.invalidated });
+    console.log({ event: 'reconcile_assert_passed', orphan: 0, matched: report.matched, invalidated: report.invalidated, followers: followerReports.length });
   }
+}
+
+/** Compact follower-report counts for the JSON line (mirrors the source report shape). */
+function followerCounts(r: FollowerReport): { matched: number; capped: number; zeroNoop: number; skip: number; orphan: number } {
+  return { matched: r.matched, capped: r.capped, zeroNoop: r.zeroNoop, skip: r.skip, orphan: r.orphan };
 }
 
 // Only run when executed directly (not when imported by the unit test).
