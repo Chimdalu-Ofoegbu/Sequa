@@ -419,6 +419,19 @@ export const followRegistryAbi = [
     ],
   },
   {
+    // Follower-side write: authorize `executor` to mirror source `sourceId` at `capital` scale (D-57).
+    // Needed by scripts/setupFollowers.ts (the demo runbook); the engine itself only reads followers.
+    type: 'function',
+    name: 'mirror',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'sourceId', type: 'uint256' },
+      { name: 'capital', type: 'uint256' },
+      { name: 'executor', type: 'address' },
+    ],
+    outputs: [],
+  },
+  {
     type: 'event',
     name: 'Mirrored',
     inputs: [
