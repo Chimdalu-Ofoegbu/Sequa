@@ -43,6 +43,12 @@ export const BPS = 10_000n;
 /** ~7s poll cadence — an on-camera-snappy ~5–10s mirror latency (D-67). */
 export const ENGINE_POLL_MS = 7_000;
 
+/**
+ * The engine /healthz port (D-66). DISTINCT from the source agent's HEALTH_PORT (8080) so both
+ * processes can co-host locally without an EADDRINUSE clash. Overridable via ENGINE_HEALTH_PORT.
+ */
+export const ENGINE_HEALTH_PORT = Number(process.env.ENGINE_HEALTH_PORT ?? 8081);
+
 /** Per-scan block range cap (reuse DEFAULT_RECONCILE_BLOCK_CHUNK — the public-RPC eth_getLogs range cap). */
 export const BLOCK_CHUNK = 9000n;
 
