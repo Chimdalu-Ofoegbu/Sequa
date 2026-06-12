@@ -6,3 +6,5 @@ dist/
 .promptfoo/
 promptfoo-output.*
 coverage/
+engine.cursor.json
+engine.cursor.json.tmp
