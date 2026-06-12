@@ -120,7 +120,7 @@
 - [x] 02-03-PLAN.md — SequaExecutor.sol: non-custodial scoped-allowance executor (relayer gate, ceiling, slippage, kill, recipient=follower) (Wave 1)
 - [x] 02-04-PLAN.md — Engine pure+read modules: scaling/cursor/followers/engineConfig + abis/clients (relayer triple) (Wave 1)
 - [x] 02-05-PLAN.md — Engine dispatch + daemon: per-follower BUY/SELL dispatch, chunked-getLogs poll, /healthz (Wave 2)
-- [ ] 02-06-PLAN.md — Deploy + verify SequaExecutor on Sepolia + addresses write-back (Wave 2, checkpointed)
+- [x] 02-06-PLAN.md — Deploy + verify SequaExecutor on Sepolia + addresses write-back (Wave 2, checkpointed)
 - [ ] 02-07-PLAN.md — Extend reconciler for source-vs-follower side-by-side + live 2-follower mirror acceptance gate (Wave 3, checkpointed)
 **UI hint**: no
 
@@ -227,7 +227,7 @@
 |---|---|---|---|
 | 0. Lock | 5/5 | Complete | 2026-06-08 |
 | 1. Source + signals | 6/6 | Complete (D-40 gate passed; VPS deferred) | 2026-06-11 |
-| 2. Mirror execution | 5/7 | In Progress|  |
+| 2. Mirror execution | 6/7 | In Progress|  |
 | 3. ERC-8004 + reputation | 0/0 | Not planned | - |
 | 4. Frontend wire-up + share card | 0/0 | Not planned | - |
 | 5. Ship | 0/0 | Not planned | - |
