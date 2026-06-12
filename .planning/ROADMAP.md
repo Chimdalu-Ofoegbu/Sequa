@@ -10,7 +10,7 @@
 
 - [x] **Phase 0: Lock** — Deploy skeleton SourceRegistry + FollowRegistry to Mantle Sepolia, verify on Mantle Explorer, wire trivial `recordSignal → mirror` AI-callable function to clear the 20 Project Deployment Award technical bar by end of Day 1. **(Complete 2026-06-08; all 3 of 3 official Technical Deployment criteria cleared.)**
 - [ ] **Phase 1: Source + signals** — One verifiable Claude-driven source agent trading the locked FusionX V3 pair set, recording every decision on-chain; performance computed from on-chain history only.
-- [ ] **Phase 2: Mirror execution** — `SequaExecutor.sol` plus TypeScript mirror engine that scales source signals to follower capital and executes non-custodially through scoped ERC-20 allowance.
+- [x] **Phase 2: Mirror execution** — `SequaExecutor.sol` plus TypeScript mirror engine that scales source signals to follower capital and executes non-custodially through scoped ERC-20 allowance. (completed 2026-06-12)
 - [ ] **Phase 3: ERC-8004 + reputation** — Mint source identities via canonical Mantle IdentityRegistry; accrue reputation through follower-driven `giveFeedback` on settled trades; resolve `clientAddresses[]` allowlist strategy.
 - [ ] **Phase 4: Frontend wire-up + share card** — Export existing Claude Design UI to Next.js, wire to contracts + mirror engine, implement dynamic Open Graph image generation for the share card.
 - [ ] **Phase 5: Ship** — Record ≥2-minute demo video, write README, push public repo, complete DoraHacks submission, launch Community Voting X post.
@@ -121,7 +121,7 @@
 - [x] 02-04-PLAN.md — Engine pure+read modules: scaling/cursor/followers/engineConfig + abis/clients (relayer triple) (Wave 1)
 - [x] 02-05-PLAN.md — Engine dispatch + daemon: per-follower BUY/SELL dispatch, chunked-getLogs poll, /healthz (Wave 2)
 - [x] 02-06-PLAN.md — Deploy + verify SequaExecutor on Sepolia + addresses write-back (Wave 2, checkpointed)
-- [ ] 02-07-PLAN.md — Extend reconciler for source-vs-follower side-by-side + live 2-follower mirror acceptance gate (Wave 3, checkpointed)
+- [x] 02-07-PLAN.md — Extend reconciler for source-vs-follower side-by-side + live 2-follower mirror acceptance gate (Wave 3, checkpointed)
 **UI hint**: no
 
 ### Phase 3: ERC-8004 + reputation
@@ -227,7 +227,7 @@
 |---|---|---|---|
 | 0. Lock | 5/5 | Complete | 2026-06-08 |
 | 1. Source + signals | 6/6 | Complete (D-40 gate passed; VPS deferred) | 2026-06-11 |
-| 2. Mirror execution | 6/7 | In Progress|  |
+| 2. Mirror execution | 7/7 | Complete   | 2026-06-12 |
 | 3. ERC-8004 + reputation | 0/0 | Not planned | - |
 | 4. Frontend wire-up + share card | 0/0 | Not planned | - |
 | 5. Ship | 0/0 | Not planned | - |
