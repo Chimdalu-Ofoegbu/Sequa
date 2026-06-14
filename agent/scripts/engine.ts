@@ -13,7 +13,9 @@
 //    4. cursor = readCursor()  — the persisted progress marker (deploy-block floor, never genesis).
 //    5. for(;;){ try cursor = await pollOnce() } catch{ log } ; await sleep(ENGINE_POLL_MS ~7s, D-67).
 //
-//  THE POLL (Pattern 4): chunked getLogs SignalRecorded(agentId) from the cursor → decode (SHARED
+//  THE POLL (Pattern 4): chunked getLogs SignalRecorded(agentId) from the cursor → re-read the
+//  SignalInvalidated set over the same window and SKIP dispatch for any signal the source already
+//  disowned (mirror-fidelity guard, D-30 — never mirror a self-invalidated signal) → decode (SHARED
 //  codec) → classify direction (BUY=tokenIn==USDC, SELL=tokenOut==USDC) → fetch active forward-only
 //  followers (D-62, timestamp-vs-timestamp) → SEQUENTIAL per-follower dispatchToFollower (never
 //  parallelism — Pitfall 4) with a per-follower try/catch isolate+skip (D-61) → advance the cursor
@@ -42,7 +44,7 @@ import { readCursor, writeCursor } from '../src/engine/cursor';
 import { fetchActiveFollowers } from '../src/engine/followers';
 import { dispatchToFollower, type DispatchConfig } from '../src/engine/dispatch';
 import { createEngineHealthStatus, startHealthServer, toEngineHealthResponse, type EngineHealthStatus } from '../src/health';
-import { getLogsChunked } from './reconcile';
+import { getLogsChunked, fetchInvalidatedIds } from './reconcile';
 import { isEntry } from '../src/isEntry';
 
 /** The typed SignalRecorded event item (for getLogs `event:`), mirroring reconcile.ts. */
@@ -96,6 +98,20 @@ export async function pollOnce(
     args: { agentId: cfg.agentId },
   });
 
+  // MIRROR-FIDELITY GUARD: re-read the source-invalidated signal set over THIS poll window before any
+  // dispatch. The source's hot path is a 2-tx flow (recordSignal → swap → invalidateSignal-on-revert,
+  // D-30); because the engine polls on its own ~7s cadence (D-67), by the time we ingest a SignalRecorded
+  // the source may have ALREADY invalidated it (a thin-pool/slippage revert that reverted the source's
+  // own swap). Mirroring a signal the source itself disowned breaks fidelity — followers would hold a
+  // position the source does not. So we skip dispatch for any signalId in SignalInvalidated. We REUSE the
+  // reconciler's fetchInvalidatedIds (D-40 — same code, never reimplemented). The window [cursor, latest]
+  // is exactly right: a signal in this poll has recordBlock >= cursor, and its invalidation block is
+  // >= recordBlock, so any invalidation visible at/below `latest` is caught here. A residual race remains —
+  // an invalidation that lands AFTER `latest` (we already dispatched) cannot be caught at dispatch time;
+  // that case is surfaced AFTER THE FACT by the reconciler's distinct 'mirrored-invalidated' anomaly bucket
+  // (reconcile.ts classifyFollowerSwaps), NOT silently folded into 'skip'.
+  const invalidatedIds = await fetchInvalidatedIds(pub, cfg.sourceRegistry, cfg.agentId, cursor, latest, BLOCK_CHUNK);
+
   for (const log of logs) {
     const blockNumber = log.blockNumber ?? cursor; // a pending log (null block) is unexpected here; fall back conservatively
     const parsed = decodeEventLog({
@@ -105,6 +121,19 @@ export async function pollOnce(
     });
     if (parsed.eventName !== 'SignalRecorded') continue;
     const args = parsed.args as { signalId: bigint; signal: Hex; timestamp: bigint };
+
+    // SKIP-INVALIDATED (before dispatch): the source already disowned this signal (its own swap reverted
+    // → invalidateSignal, D-30). Do NOT mirror it. Advance past it WITHOUT fetching followers or signing a
+    // single executeTrade — the skip happens strictly BEFORE any follower is contacted. This is distinct
+    // from the direction SKIP below (out-of-pair) and from D-61 isolate+skip (a per-follower revert mid
+    // dispatch): here no follower is ever touched. signalId is compared in its decimal-string form (the
+    // shape fetchInvalidatedIds keys the set by), never as a bigint identity.
+    if (invalidatedIds.has(args.signalId.toString())) {
+      console.warn({ event: 'engine_signal_skipped_invalidated', signalId: args.signalId.toString(), block: blockNumber.toString() });
+      await writeCursor(blockNumber + 1n);
+      health.lastSignalProcessedBlock = blockNumber.toString();
+      continue;
+    }
 
     const decoded = decodeSignal(args.signal); // SHARED codec (D-40/D-56) — NEVER reimplement
     const signalTimestamp = args.timestamp; // uint64 block.timestamp (D-62 forward-only gate)

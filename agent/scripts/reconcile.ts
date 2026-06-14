@@ -111,9 +111,16 @@ export interface SettledSwap {
  *   - capped     : a follower BUY that scaled OVER its committed capital and was clamped (D-50) — a
  *                  faithful, honest mirror, NOT an orphan (Phase-2 follower reconcile, D-65).
  *   - zero-noop  : a follower SELL with no swap because the follower's balance was zero (D-51) — honest.
- *   - skip       : a forward-only-excluded signal (signal.timestamp < follower.mirroredAt, D-62) — honest.
+ *   - skip       : a forward-only-excluded signal (signal.timestamp < follower.mirroredAt, D-62), or a
+ *                  source-invalidated signal the follower correctly never mirrored (D-30) — honest.
+ *   - mirrored-invalidated : a source-invalidated signal that the follower DID mirror (a settled follower
+ *                  swap matches it). This is the inherent record→swap→invalidate race (the source's
+ *                  invalidation landed AFTER the engine had already dispatched) surfacing as a genuine
+ *                  mirror-fidelity ANOMALY — the follower holds a position the source disowned. It is
+ *                  NOT an orphan (the follower did not FAIL to mirror; it mirrored what it should not
+ *                  have) and so does NOT fail --assert, but it is surfaced LOUDLY rather than masked.
  */
-export type SignalClass = 'matched' | 'invalidated' | 'orphan' | 'capped' | 'zero-noop' | 'skip';
+export type SignalClass = 'matched' | 'invalidated' | 'orphan' | 'capped' | 'zero-noop' | 'skip' | 'mirrored-invalidated';
 
 export interface ClassifiedSignal {
   signalId: string;
@@ -231,7 +238,13 @@ export function classify(
 //    - 'matched'   : a BUY whose follower swap amountIn === scaleBuyAmount(...).amountIn, capped:false
 //    - 'capped'    : same, but scaleBuyAmount(...).capped === true (a clamped-to-capital BUY) — honest
 //    - 'zero-noop' : a SELL with no follower swap (the follower's balance was zero, D-51) — honest
-//    - 'skip'      : a forward-only-excluded signal (signal.timestamp < follower.mirroredAt, D-62)
+//    - 'skip'      : a forward-only-excluded signal (signal.timestamp < follower.mirroredAt, D-62), OR a
+//                    source-invalidated signal the follower correctly never mirrored (D-30) — honest
+//    - 'mirrored-invalidated' : a source-invalidated signal the follower DID mirror (a follower swap
+//                    matches it) — the record→swap→invalidate race the engine's skip-invalidated guard
+//                    cannot fully close (the invalidation landed after dispatch). A real mirror-fidelity
+//                    ANOMALY, surfaced as its OWN bucket (NOT folded into 'skip'); NOT an orphan, so it
+//                    does NOT fail `--assert` (the race is inherent) — but it is reported loudly.
 //    - 'orphan'    : a funded, in-window, active follower that SHOULD have mirrored but did not — the
 //                    ONLY bucket that fails `--assert` (the D-65 gate must still be able to FAIL).
 //  This is PURE (fixture-array, no network) so reconcile.test.ts unit-tests it like `classify`.
@@ -263,6 +276,12 @@ export interface FollowerReport {
   zeroNoop: number;
   skip: number;
   orphan: number;
+  /**
+   * Count of source-invalidated signals the follower nonetheless mirrored (the record→swap→invalidate
+   * race surfacing as a mirror-fidelity anomaly). Surfaced, NOT gated — it does not contribute to
+   * `orphan` and therefore never fails --assert (the race is inherent to the source's 2-tx flow).
+   */
+  mirroredInvalidated: number;
   signals: { signalId: string; class: SignalClass }[];
 }
 
@@ -308,6 +327,12 @@ function isSellSignal(sig: RecordedSignal): boolean {
  * feeds it fixture arrays (the same discipline as `classify`). The only disk touch is the cached USDC-leg
  * read used purely to classify BUY vs SELL direction (no chain I/O).
  *
+ * A source-INVALIDATED signal (D-30) is handled FIRST and split two ways, never silently folded into one
+ * bucket: if the follower has a settled swap that matches it (the engine dispatched before the source's
+ * invalidation landed — the inherent record→swap→invalidate race), it is the distinct 'mirrored-invalidated'
+ * ANOMALY (the follower holds a position the source disowned); otherwise the follower correctly never
+ * mirrored it → honest 'skip'. Neither is an orphan, so neither fails --assert.
+ *
  * For each non-invalidated, in-window source signal (forward-only gate D-62 first):
  *   - BUY  (tokenIn == USDC): rebuild the follower's expected amountIn with the IMPORTED `scaleBuyAmount`
  *     (D-60 — same code, not reimplemented). A scaled amount of 0 is the engine's no-op skip →
@@ -346,12 +371,41 @@ export function classifyFollowerSwaps(
   let zeroNoop = 0;
   let skip = 0;
   let orphan = 0;
+  let mirroredInvalidated = 0;
+
+  /**
+   * followerMirrored — did THIS follower actually settle a swap for `sig`? Reuses the same matching keys
+   * as the matched/orphan path (the scaled BUY key, or the SELL pair) and CONSUMES the slot on a hit so a
+   * later identical signal cannot double-count it. Used only to split an invalidated signal into the
+   * 'mirrored-invalidated' anomaly (hit) vs an honest 'skip' (miss).
+   */
+  const followerMirrored = (sig: RecordedSignal): boolean => {
+    const pair = `${sig.tokenIn.toLowerCase()}:${sig.tokenOut.toLowerCase()}`;
+    if (isSellSignal(sig)) {
+      const slot = swapsByPair.get(pair)?.find((c) => !c.used);
+      if (slot) { slot.used = true; return true; }
+      return false;
+    }
+    const expected = scaleBuyAmount(sig.amountIn, follower.capital, follower.baseline);
+    if (expected.amountIn === 0n) return false; // a BUY that scaled to nothing was never dispatched
+    const slot = swapsByKey.get(matchKey(sig.tokenIn, sig.tokenOut, expected.amountIn))?.find((c) => !c.used);
+    if (slot) { slot.used = true; return true; }
+    return false;
+  };
 
   for (const sig of signals) {
-    // An invalidated source signal is honest at the source layer (D-30) — never a follower orphan.
+    // A source-invalidated signal is honest at the source layer (D-30) — never a follower orphan. But it
+    // is NOT uniformly a 'skip': if the follower actually mirrored it (the record→swap→invalidate race
+    // beat the engine's skip-invalidated guard), surface that as the distinct 'mirrored-invalidated'
+    // anomaly rather than masking a real mirror-fidelity gap as a benign skip.
     if (invalidatedIds.has(sig.signalId)) {
-      skip += 1;
-      out.push({ signalId: sig.signalId, class: 'skip' });
+      if (followerMirrored(sig)) {
+        mirroredInvalidated += 1;
+        out.push({ signalId: sig.signalId, class: 'mirrored-invalidated' });
+      } else {
+        skip += 1;
+        out.push({ signalId: sig.signalId, class: 'skip' });
+      }
       continue;
     }
 
@@ -416,7 +470,7 @@ export function classifyFollowerSwaps(
     }
   }
 
-  return { matched, capped, zeroNoop, skip, orphan, signals: out };
+  return { matched, capped, zeroNoop, skip, orphan, mirroredInvalidated, signals: out };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -662,6 +716,7 @@ async function main(): Promise<void> {
   // Only runs when a live FollowRegistry is configured (and, for the demo, when followers exist). The
   // source `report` above is unaffected — Phase 4 still reads the same source JSON + table.
   let followerOrphans = 0;
+  let followerMirroredInvalidated = 0;
   const followerReports: { follower: Address; report: FollowerReport }[] = [];
   if (addrs.followRegistry) {
     const followRegistry = requireFollowRegistry(addrs);
@@ -676,6 +731,7 @@ async function main(): Promise<void> {
       const fReport = classifyFollowerSwaps(signals, invalidatedIds, followerSwaps, f);
       followerReports.push({ follower: f.address, report: fReport });
       followerOrphans += fReport.orphan;
+      followerMirroredInvalidated += fReport.mirroredInvalidated;
 
       // Side-by-side: for each classified signal, show the SOURCE fill vs the deterministically-scaled
       // FOLLOWER fill (the on-camera trust signal, D-50) — the expected scaled amount the engine would size.
@@ -700,20 +756,33 @@ async function main(): Promise<void> {
 
   const totalOrphan = report.orphan + followerOrphans;
 
+  // Surface (do NOT gate) the mirror-fidelity anomaly: a follower mirrored a signal the source later
+  // invalidated. This is the inherent record→swap→invalidate race the engine's skip-invalidated guard
+  // cannot fully close (the invalidation can land after dispatch), so it is reported loudly — like the
+  // ordering anomaly above — but it is NOT an orphan and so never fails --assert.
+  if (followerMirroredInvalidated > 0) {
+    console.warn({
+      event: 'mirror_fidelity_anomaly',
+      count: followerMirroredInvalidated,
+      note: 'follower mirrored a source-invalidated signal (record→swap→invalidate race) — surfaced, NOT an orphan; the follower holds a position the source disowned',
+    });
+  }
+
   // --assert: exit NON-ZERO if ANY non-invalidated source signal OR any per-follower mirror is an orphan
-  // (the combined D-40 source gate + D-65 follower gate). Orphan-ONLY — capped/zero-noop/skip never fail.
+  // (the combined D-40 source gate + D-65 follower gate). Orphan-ONLY — capped/zero-noop/skip and the
+  // surfaced-not-gated mirrored-invalidated anomaly never fail.
   if (assertMode) {
     if (totalOrphan > 0) {
       console.error({ event: 'reconcile_assert_failed', sourceOrphan: report.orphan, followerOrphan: followerOrphans, note: 'orphans present (D-40/D-65 gate FAILED)' });
       process.exit(1);
     }
-    console.log({ event: 'reconcile_assert_passed', orphan: 0, matched: report.matched, invalidated: report.invalidated, followers: followerReports.length });
+    console.log({ event: 'reconcile_assert_passed', orphan: 0, matched: report.matched, invalidated: report.invalidated, mirroredInvalidated: followerMirroredInvalidated, followers: followerReports.length });
   }
 }
 
 /** Compact follower-report counts for the JSON line (mirrors the source report shape). */
-function followerCounts(r: FollowerReport): { matched: number; capped: number; zeroNoop: number; skip: number; orphan: number } {
-  return { matched: r.matched, capped: r.capped, zeroNoop: r.zeroNoop, skip: r.skip, orphan: r.orphan };
+function followerCounts(r: FollowerReport): { matched: number; capped: number; zeroNoop: number; skip: number; orphan: number; mirroredInvalidated: number } {
+  return { matched: r.matched, capped: r.capped, zeroNoop: r.zeroNoop, skip: r.skip, orphan: r.orphan, mirroredInvalidated: r.mirroredInvalidated };
 }
 
 // Only run when executed directly (not when imported by the unit test).

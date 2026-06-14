@@ -60,6 +60,7 @@ interface FollowerReport {
   zeroNoop: number;
   skip: number;
   orphan: number;
+  mirroredInvalidated: number;
   signals: { signalId: string; class: string }[];
 }
 
@@ -481,5 +482,46 @@ describe('source-vs-follower classifier (D-60/D-65)', () => {
 
     expect(report.orphan).toBe(1); // the D-65 gate must still be able to FAIL on a real miss
     expect(report.signals[0]).toMatchObject({ signalId: '4', class: 'orphan' });
+  });
+
+  it("surfaces a follower swap on an INVALIDATED source signal as 'mirrored-invalidated', NOT 'skip' or 'orphan' (record→swap→invalidate race)", async () => {
+    const { classifyFollowerSwaps, scaleBuyAmount } = await loadFollowerClassifier();
+    // The source recorded a BUY, mirrored to the follower, THEN its own swap reverted → invalidateSignal
+    // (D-30). The engine's skip-invalidated guard cannot catch this race when the invalidation lands
+    // AFTER dispatch — so a real follower swap exists for a now-invalidated signal. It must surface as a
+    // DISTINCT anomaly (the follower holds a position the source disowned), never masked as a benign skip,
+    // and it is NOT an orphan (the follower did not FAIL to mirror; it mirrored what it shouldn't have).
+    const capital = 5_000_000000n;
+    const sourceAmountIn = 3000_000000n;
+    const expected = scaleBuyAmount(sourceAmountIn, capital, SOURCE_BASELINE);
+    expect(expected.amountIn).toBeGreaterThan(0n); // a real scaled mirror was dispatched
+    const signals = [sig('13', USDC, WMNT, sourceAmountIn, 100n)]; // a BUY (USDC in), later invalidated
+    const invalidated = new Set<string>(['13']);
+    const swaps = [swap(USDC, WMNT, expected.amountIn, 101n)]; // ...but the follower already mirrored it
+    const f = follower(FOLLOWER_A, capital, 0n);
+
+    const report = classifyFollowerSwaps(signals, invalidated, swaps, f);
+
+    expect(report.mirroredInvalidated).toBe(1);
+    expect(report.skip).toBe(0); // NOT silently folded into skip (the masking this fix removes)
+    expect(report.orphan).toBe(0); // a mirrored-invalidated signal is an anomaly, NOT a missed mirror
+    expect(report.signals[0]).toMatchObject({ signalId: '13', class: 'mirrored-invalidated' });
+  });
+
+  it("keeps an INVALIDATED source signal the follower never mirrored as honest 'skip' (engine guard worked)", async () => {
+    const { classifyFollowerSwaps } = await loadFollowerClassifier();
+    // The common case: the source invalidated the signal and the engine's skip-invalidated guard meant the
+    // follower never mirrored it → no follower swap. This stays a benign 'skip', NOT the anomaly bucket.
+    const signals = [sig('14', USDC, WMNT, 3000_000000n, 100n)];
+    const invalidated = new Set<string>(['14']);
+    const swaps: SettledSwap[] = []; // engine skipped dispatch → no follower swap
+    const f = follower(FOLLOWER_A, 5_000_000000n, 0n);
+
+    const report = classifyFollowerSwaps(signals, invalidated, swaps, f);
+
+    expect(report.skip).toBe(1);
+    expect(report.mirroredInvalidated).toBe(0);
+    expect(report.orphan).toBe(0);
+    expect(report.signals[0]).toMatchObject({ signalId: '14', class: 'skip' });
   });
 });
