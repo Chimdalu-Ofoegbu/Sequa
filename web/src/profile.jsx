@@ -3,12 +3,13 @@
    Card + plain-language strategy + recent moves as a story +
    verified track record + live mirror + ERC-8004 credential.
    ============================================================ */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Term, CountUp, Avatar, VerifiedBadge, TierChip } from './components.jsx';
 import { PerformanceCard } from './cards.jsx';
 import { AGENTS, WALLET } from './data.jsx';
 import { explorerAddress } from './chain/addresses.ts';
 import { shortAddr } from './chain/useSequaAgent.ts';
+import { useFocusTrap } from './chain/useFocusTrap.ts';
 
 /* ---------- ERC-8004 reputation as a portable credential ---------- */
 export function RepCredential({ a }){
@@ -163,6 +164,8 @@ export function ReconcileModal({ a, onClose }){
     ...m, tx:"0x"+(Math.abs((a.id.charCodeAt(0)*7+i*131))%16777215).toString(16).padStart(6,"0")+"…"+(1000+i*37).toString(16),
     block:21_840_000 - i*412,
   }));
+  const dialogRef = useRef(null);
+  useFocusTrap(dialogRef, true, onClose);
   useEffect(()=>{
     const h=e=>{ if(e.key==="Escape") onClose(); };
     document.addEventListener("keydown",h); return ()=>document.removeEventListener("keydown",h);
@@ -170,7 +173,7 @@ export function ReconcileModal({ a, onClose }){
   return (
     <div onClick={onClose} style={{position:"fixed",inset:0,zIndex:200,background:"rgba(20,19,13,.5)",backdropFilter:"blur(3px)",
       display:"grid",placeItems:"center",padding:24}}>
-      <div onClick={e=>e.stopPropagation()} className="rise" role="dialog" aria-modal="true" aria-label="On-chain reconciliation"
+      <div ref={dialogRef} onClick={e=>e.stopPropagation()} className="rise" role="dialog" aria-modal="true" aria-label="On-chain reconciliation"
         style={{width:"min(620px,100%)",maxHeight:"86vh",overflow:"auto",background:"var(--card-paper)",borderRadius:18,
           border:"2px solid var(--ink)",boxShadow:"var(--sh-3)"}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",padding:"22px 24px 0"}}>

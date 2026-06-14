@@ -11,8 +11,8 @@
   --card-paper: #FBF9F1;   /* raised card stock */
   --ink:        #14130D;   /* near-black warm ink (foreground) */
   --ink-2:      #514E40;   /* secondary */
-  --ink-3:      #837F6B;   /* muted / captions */
-  --ink-4:      #ABA690;   /* faint */
+  --ink-3:      #6E6A58;   /* muted / captions — darkened to clear WCAG AA 4.5:1 on paper */
+  --ink-4:      #8E8A74;   /* faint (decorative; nudged up from #ABA690 for a touch more legibility) */
   --line:       #D8D2BD;   /* hairline rules */
   --line-strong:#C5BDA0;
 
@@ -263,7 +263,14 @@ a{ color:inherit; }
   .lb-colhead{ display:none!important; }
   .main-nav{ margin-left:6px!important; gap:0!important; }
   .main-nav button{ padding:8px 9px!important; font-size:12px!important; }
-  .wallet-pill{ display:none!important; }
+  /* Keep the wallet reachable on mobile (a11y): compact the pill instead of hiding it, and let the
+     masthead bar wrap so Connect never falls off-screen. */
+  .wallet-pill{ padding:7px 11px!important; font-size:11.5px!important; }
+  .mast-right{ gap:10px!important; }
+  .mast-bar{ flex-wrap:wrap!important; row-gap:10px!important; padding:12px 16px!important; }
+  .mast-bar > nav{ order:3; flex:1 1 100%; margin-left:0!important; }
+  .issue-line{ padding:8px 16px!important; }
+  .issue-line span:last-child{ display:none; }
   /* leaderboard rows reflow */
   .lb-row{ grid-template-columns:42px 1fr auto!important; row-gap:12px!important; column-gap:12px!important; padding:16px 12px!important; }
   .lb-tier,.lb-flw{ display:none!important; }

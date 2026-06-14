@@ -108,7 +108,7 @@ export function Avatar({ agent, size=44, tierRing=true }){
   const t = TIER[agent.tier];
   const ringCol = t.holo ? "transparent" : t.color;
   return (
-    <span style={{position:"relative",width:size,height:size,flex:`0 0 ${size}px`,borderRadius:size*0.26,
+    <span aria-hidden="true" style={{position:"relative",width:size,height:size,flex:`0 0 ${size}px`,borderRadius:size*0.26,
       display:"grid",placeItems:"center",
       background:"var(--surface-card)",color:"var(--on-card)",
       boxShadow: tierRing? (t.holo? "0 0 0 2px transparent":`0 0 0 2px ${ringCol}`) : "none",

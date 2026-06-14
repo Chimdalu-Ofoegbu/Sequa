@@ -41,27 +41,27 @@ function Masthead({ view, setView, theme, setTheme, followCount }){
   return (
     <header style={{position:"sticky",top:0,zIndex:100,background:"var(--paper)",borderBottom:"2px solid var(--ink)"}}>
       {/* top issue line */}
-      <div style={{maxWidth:1200,margin:"0 auto",padding:"8px 32px",display:"flex",justifyContent:"space-between",alignItems:"center",
+      <div className="issue-line" style={{maxWidth:1200,margin:"0 auto",padding:"8px 32px",display:"flex",justifyContent:"space-between",alignItems:"center",
         borderBottom:"1px solid var(--line)"}}>
         <span className="mono" style={{fontSize:10.5,letterSpacing:".16em",color:"var(--ink-3)"}}>THE VERIFIED AGENT ALMANAC</span>
         <span className="mono" style={{fontSize:10.5,letterSpacing:".16em",color:"var(--ink-3)"}}>VOL.01 · JUNE 2026 · ON-CHAIN EDITION</span>
       </div>
       {/* main bar */}
-      <div style={{maxWidth:1200,margin:"0 auto",padding:"16px 32px",display:"flex",alignItems:"center",gap:24}}>
+      <div className="mast-bar" style={{maxWidth:1200,margin:"0 auto",padding:"16px 32px",display:"flex",alignItems:"center",gap:24}}>
         {/* wordmark */}
-        <button onClick={()=>setView("leaderboard")} style={{display:"flex",alignItems:"center",gap:10,border:0,background:"none",padding:0}}>
-          <span style={{width:32,height:32,borderRadius:8,background:"var(--lime)",display:"grid",placeItems:"center",
+        <button onClick={()=>setView("leaderboard")} aria-label="Sequa home — leaderboard" style={{display:"flex",alignItems:"center",gap:10,border:0,background:"none",padding:0}}>
+          <span aria-hidden="true" style={{width:32,height:32,borderRadius:8,background:"var(--lime)",display:"grid",placeItems:"center",
             color:"var(--on-lime)",fontFamily:"var(--font-display)",fontWeight:700,fontSize:20,border:"2px solid var(--ink)"}}>S</span>
           <span style={{fontFamily:"var(--font-display)",fontWeight:700,fontSize:25,letterSpacing:"-.03em"}}>SEQUA</span>
         </button>
         {/* nav */}
-        <nav style={{display:"flex",gap:4,marginLeft:16}} className="main-nav">
+        <nav aria-label="Primary" style={{display:"flex",gap:4,marginLeft:16}} className="main-nav">
           {NAV.map(([k,label])=>(
-            <button key={k} onClick={()=>setView(k)} style={{position:"relative",padding:"8px 16px",border:0,background:"none",
+            <button key={k} onClick={()=>setView(k)} aria-current={view===k?"page":undefined} style={{position:"relative",padding:"8px 16px",border:0,background:"none",
               fontFamily:"var(--font-mono)",fontWeight:600,fontSize:13,letterSpacing:".02em",
-              color:view===k?"var(--ink)":"var(--ink-3)"}}>
-              {label}{k==="portfolio"&&followCount>0 && <span className="mono" style={{marginLeft:6,fontSize:10,background:"var(--surface-card)",color:"var(--lime)",borderRadius:99,padding:"1px 6px"}}>{followCount}</span>}
-              {view===k && <span style={{position:"absolute",left:16,right:16,bottom:1,height:2.5,background:"var(--lime)"}}/>}
+              color:view===k?"var(--ink)":"var(--ink-2)"}}>
+              {label}{k==="portfolio"&&followCount>0 && <span className="mono" aria-label={`${followCount} follows`} style={{marginLeft:6,fontSize:10,background:"var(--surface-card)",color:"var(--lime)",borderRadius:99,padding:"1px 6px"}}>{followCount}</span>}
+              {view===k && <span aria-hidden="true" style={{position:"absolute",left:16,right:16,bottom:1,height:2.5,background:"var(--lime)"}}/>}
             </button>
           ))}
         </nav>
