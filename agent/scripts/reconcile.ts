@@ -101,6 +101,21 @@ export interface SettledSwap {
   tokenIn: Address;
   tokenOut: Address;
   amountIn: bigint;
+  /**
+   * The amount of `tokenOut` that LEFT the pool to the recipient — the |negative Swap leg| (UniV3
+   * convention: positive = pool received = amountIn; negative = pool paid out = amountOut). For a BUY
+   * (USDC in → base out) this is the entry BASE qty; for a SELL (base in → USDC out) it is the exit
+   * USDC proceeds. The Phase-3 cost-basis extension (D-79/D-80) reads it to compute realizedPnlBps.
+   * OPTIONAL: the Phase-1/2 source + follower buckets (matched/capped/zero-noop/skip/orphan) never need
+   * it; ONLY the Phase-3 realized-records branch consumes it, and it emits a record only when present.
+   */
+  amountOut?: bigint;
+  /**
+   * The on-chain Swap tx hash (D-88). Bound into the realized record as the buyTx/sellTx pair the
+   * feedbackHash commits to (and the feedbackURI points at) — provenance for the giveFeedback call.
+   * OPTIONAL for the same reason as `amountOut` (only the realized-records branch reads it).
+   */
+  txHash?: `0x${string}`;
   /** block number the swap tx landed in (>= recordBlock for a valid match, D-34). */
   swapBlock: bigint;
 }
@@ -589,23 +604,30 @@ export async function fetchOperatorSwaps(
       if (parsed.eventName !== 'Swap') continue;
       const { amount0, amount1 } = parsed.args as { amount0: bigint; amount1: bigint };
       // The POSITIVE signed amount went INTO the pool → that token is tokenIn, |amount| is amountIn.
-      // (UniV3 convention: positive = pool received, negative = pool paid out.)
+      // The NEGATIVE signed amount is what the pool PAID OUT → that token is tokenOut, |amount| is
+      // amountOut (UniV3 convention: positive = pool received, negative = pool paid out).
       let tokenIn: Address;
       let tokenOut: Address;
       let amountIn: bigint;
+      let amountOut: bigint;
       if (amount0 > 0n) {
         tokenIn = getAddress(token0);
         tokenOut = getAddress(token1);
         amountIn = amount0;
+        amountOut = -amount1; // |negative leg| = the token1 that left the pool
       } else if (amount1 > 0n) {
         tokenIn = getAddress(token1);
         tokenOut = getAddress(token0);
         amountIn = amount1;
+        amountOut = -amount0; // |negative leg| = the token0 that left the pool
       } else {
         // degenerate (both zero) — not a real swap leg; skip.
         continue;
       }
-      out.push({ tokenIn, tokenOut, amountIn, swapBlock: log.blockNumber ?? 0n });
+      // The on-chain Swap tx hash (D-88) — bound into the realized record's buyTx/sellTx pair. A mocked
+      // log without `transactionHash` (the unit tests) falls back to the zero hash (no chain provenance).
+      const txHash = (log.transactionHash ?? `0x${'0'.repeat(64)}`) as `0x${string}`;
+      out.push({ tokenIn, tokenOut, amountIn, amountOut, txHash, swapBlock: log.blockNumber ?? 0n });
     }
   }
   return out;
