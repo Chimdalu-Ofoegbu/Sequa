@@ -149,7 +149,7 @@
 - **Scope cut line #2** (PRIMARY contingency, applied first under time pressure): drop the live reputation accrual loop. Present reputation as a designed view backed by on-chain performance. **NOT taken by user decision (D-70)** — the full live loop is in scope.
 - If this entire phase is dropped, REQ-04 collapses to "agents have ERC-8004 identities minted; reputation surface is designed".
 **Plans**: 6 plans across 4 waves
-- [ ] 03-01-PLAN.md — Wave-0 RED test scaffolds: feedback/reputation/feedbackGuard specs + reconcile.test extension (Wave 1)
+- [x] 03-01-PLAN.md — Wave-0 RED test scaffolds: feedback/reputation/feedbackGuard specs + reconcile.test extension (Wave 1)
 - [ ] 03-02-PLAN.md — Chain foundation: reputationRegistryAbi + follower signing triple + addresses.json + clientAddresses ADR (Wave 1)
 - [ ] 03-03-PLAN.md — Pure GREEN: realizedPnlBps (signed, weighted-entry) + persisted idempotency guard (Wave 2)
 - [ ] 03-04-PLAN.md — reputation.ts: feedbackHash + follower-signed giveFeedback + getReputationSummary read-helper (Wave 2)
