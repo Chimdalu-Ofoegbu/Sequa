@@ -42,5 +42,7 @@
   },
   "agentId": "147",
   "sequaExecutor": "0x802ad798Ee74cD28E6a9A6060163800a4F4Ca05a",
-  "relayer": "0x28071D753010D01E1E4F1b9b98585520fD316675"
+  "relayer": "0x28071D753010D01E1E4F1b9b98585520fD316675",
+  "reputationRegistry": "0x8004B663056A597Dffe9eCcC1965A193B7388713",
+  "reputationRegistryNote": "The canonical, IMMUTABLE Mantle Sepolia ERC-8004 ReputationRegistry proxy (DEC-004 — do NOT redeploy). Read at runtime (W2) by the Phase-3 getSummary read-helper + the follower-signed giveFeedback runbook (loadAddresses → requireReputationRegistry). giveFeedback selector 0x3c036a7e / getSummary 0x81bbba58 (VERIFIED live, chain 5003). getSummary returns the MEAN (sum/count) and REVERTS on an empty clientAddresses[] — always pass followersOf(147) (03-ADR-clientAddresses)."
 }

@@ -453,6 +453,78 @@ export const followRegistryAbi = [
   },
 ] as const;
 
+/**
+ * ERC-8004 ReputationRegistry — the canonical, IMMUTABLE Mantle Sepolia proxy
+ * 0x8004B663056A597Dffe9eCcC1965A193B7388713 (DEC-004 — do NOT redeploy; read its address from
+ * addresses.json at runtime, W2). EIP-1967 proxy → curated `ReputationRegistryUpgradeable.sol` (v2.0.0).
+ * Trimmed to exactly the Phase-3 reputation-accrual surface (DEC-005):
+ *   - giveFeedback (selector 0x3c036a7e): the follower-signed feedback write. msg.sender MUST be the
+ *     follower (D-71) — the registry reverts "Self-feedback not allowed" if signed by the agent's
+ *     owner/operator/approved address. There is NO on-chain dedup (every call is a new feedbackIndex),
+ *     so idempotency is Sequa's responsibility (D-73). `value` is a SIGNED int128 realized pnlBps at
+ *     valueDecimals=4 (D-77/D-78); bps and 1e-4 fixed-point coincide numerically.
+ *   - getSummary (selector 0x81bbba58): the headline read. Returns the MEAN (sum/count, WAD-normalized
+ *     to the modal valueDecimals), NOT a sum. An EMPTY clientAddresses[] REVERTS "clientAddresses
+ *     required" (VERIFIED live) — always pass FollowRegistry.followersOf(147) (see 03-ADR-clientAddresses).
+ *   - NewFeedback (NOT FeedbackGiven): the observable settlement signal. `clientAddress` (indexed) ==
+ *     msg.sender == the follower — decoding it proves the D-71 trust attribution. `indexedTag1` is the
+ *     keccak topic of tag1. Included so the runbook/verifier can decode the emitted log.
+ */
+export const reputationRegistryAbi = [
+  {
+    type: 'function',
+    name: 'giveFeedback',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'agentId', type: 'uint256' },
+      { name: 'value', type: 'int128' },
+      { name: 'valueDecimals', type: 'uint8' },
+      { name: 'tag1', type: 'string' },
+      { name: 'tag2', type: 'string' },
+      { name: 'endpoint', type: 'string' },
+      { name: 'feedbackURI', type: 'string' },
+      { name: 'feedbackHash', type: 'bytes32' },
+    ],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'getSummary',
+    stateMutability: 'view',
+    inputs: [
+      { name: 'agentId', type: 'uint256' },
+      { name: 'clientAddresses', type: 'address[]' },
+      { name: 'tag1', type: 'string' },
+      { name: 'tag2', type: 'string' },
+    ],
+    outputs: [
+      { name: 'count', type: 'uint64' },
+      { name: 'summaryValue', type: 'int128' },
+      { name: 'summaryValueDecimals', type: 'uint8' },
+    ],
+  },
+  {
+    // NewFeedback — NOT FeedbackGiven. clientAddress == msg.sender == the follower (the D-71 trust
+    // signal). indexed: agentId, clientAddress, indexedTag1 (keccak topic of tag1).
+    type: 'event',
+    name: 'NewFeedback',
+    inputs: [
+      { name: 'agentId', type: 'uint256', indexed: true },
+      { name: 'clientAddress', type: 'address', indexed: true },
+      { name: 'feedbackIndex', type: 'uint64', indexed: false },
+      { name: 'value', type: 'int128', indexed: false },
+      { name: 'valueDecimals', type: 'uint8', indexed: false },
+      { name: 'indexedTag1', type: 'string', indexed: true },
+      { name: 'tag1', type: 'string', indexed: false },
+      { name: 'tag2', type: 'string', indexed: false },
+      { name: 'endpoint', type: 'string', indexed: false },
+      { name: 'feedbackURI', type: 'string', indexed: false },
+      { name: 'feedbackHash', type: 'bytes32', indexed: false },
+    ],
+    anonymous: false,
+  },
+] as const;
+
 /** Minimal ERC-20 — approve/allowance/balanceOf/decimals for the one-time max approve (D-29). */
 export const erc20Abi = [
   {
