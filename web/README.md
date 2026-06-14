@@ -16,8 +16,26 @@ Reads run off the **public RPC** — the live agent hydrates with **no wallet co
 
 ### Environment variables (all optional)
 
-- `VITE_MANTLE_SEPOLIA_RPC` — override the default Mantle Sepolia RPC (e.g. a private endpoint on Vercel).
-- `VITE_WALLETCONNECT_PROJECT_ID` — reserved seam for a future WalletConnect connector (not required today).
+- `VITE_MANTLE_SEPOLIA_RPC` — **recommended** for production: a dedicated/private Mantle Sepolia RPC endpoint. Without it the app falls back to the public RPC baked into viem's `mantleSepoliaTestnet`, which is rate-limited and can throttle live reads under load.
+- `VITE_WALLETCONNECT_PROJECT_ID` — optional. Reserved seam for a future WalletConnect connector; the app uses the `injected()` connector (MetaMask / Rabby / any EIP-1193 wallet) and needs **no** projectId today.
+
+Vite only exposes vars prefixed `VITE_` to the client. Set them in the Vercel project's Environment Variables (Production + Preview).
+
+## Deploy on Vercel
+
+This is a client-side SPA — no SSR. `vercel.json` (in this folder) pins the framework to `vite` and rewrites all routes to `/index.html` so deep links (e.g. `/?agent=sequa`) and client routing resolve.
+
+| Vercel setting   | Value           |
+| ---------------- | --------------- |
+| Framework Preset | Vite            |
+| Root Directory   | `web`           |
+| Build Command    | `npm run build` |
+| Output Directory | `dist`          |
+| Install Command  | `npm install`   |
+
+The Open Graph / Twitter Card meta + static share image (`public/og-image.svg`) live in `index.html`. Per-agent dynamic OG cards would need SSR (which this SPA does not have), so the scope is a strong **static** card + meta; the per-agent performance card is generated **client-side** in the Share modal (canvas → PNG download).
+
+> Note: `npm run build` runs `tsc -b && vite build`, so a type error fails the deploy. Keep the build green.
 
 ---
 
