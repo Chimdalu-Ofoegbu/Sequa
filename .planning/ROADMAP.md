@@ -10,7 +10,7 @@
 
 - [x] **Phase 0: Lock** — Deploy skeleton SourceRegistry + FollowRegistry to Mantle Sepolia, verify on Mantle Explorer, wire trivial `recordSignal → mirror` AI-callable function to clear the 20 Project Deployment Award technical bar by end of Day 1. **(Complete 2026-06-08; all 3 of 3 official Technical Deployment criteria cleared.)**
 - [ ] **Phase 1: Source + signals** — One verifiable Claude-driven source agent trading the locked FusionX V3 pair set, recording every decision on-chain; performance computed from on-chain history only.
-- [x] **Phase 2: Mirror execution** — `SequaExecutor.sol` plus TypeScript mirror engine that scales source signals to follower capital and executes non-custodially through scoped ERC-20 allowance. (completed 2026-06-12)
+- [x] **Phase 2: Mirror execution** — `SequaExecutor.sol` plus TypeScript mirror engine that scales source signals to follower capital and executes non-custodially through scoped ERC-20 allowance. (completed 2026-06-12)
 - [ ] **Phase 3: ERC-8004 + reputation** — Mint source identities via canonical Mantle IdentityRegistry; accrue reputation through follower-driven `giveFeedback` on settled trades; resolve `clientAddresses[]` allowlist strategy.
 - [ ] **Phase 4: Frontend wire-up + share card** — Export existing Claude Design UI to Next.js, wire to contracts + mirror engine, implement dynamic Open Graph image generation for the share card.
 - [ ] **Phase 5: Ship** — Record ≥2-minute demo video, write README, push public repo, complete DoraHacks submission, launch Community Voting X post.
@@ -127,28 +127,34 @@
 ### Phase 3: ERC-8004 + reputation
 **Goal**: Source agents hold ERC-8004 identities and accrue portable reputation from follower-driven feedback on settled mirrored trades.
 **Depends on**: Phase 2 (needs settled trades to call `giveFeedback` on).
-**Non-negotiable**: NO — first phase to compress under time pressure (per Sequa Project.md §8 scope cut line #2 and `intel/SYNTHESIS.md` §9).
+**Non-negotiable**: NO — first phase to compress under time pressure (per Sequa Project.md §8 scope cut line #2 and `intel/SYNTHESIS.md` §9). *(User chose the FULL live accrual loop in `/gsd-discuss-phase` — D-70; scope-cut line #2 is NOT taken.)*
 **Requirements**:
 - REQ-04 ERC-8004 identity + portable reputation
 **Scope notes**:
-- Use canonical Mantle ERC-8004 deployments only (DEC-004 — do NOT redeploy).
-- Implement only the DEC-005 minimum surface: IdentityRegistry `register` / `getAgentWallet` / `ownerOf`; ReputationRegistry `giveFeedback` / `getSummary`. No ValidationRegistry in v1.
-- **Self-feedback is impossible by construction** (DEC-004 gotcha): `FollowRegistry.giveFeedback` MUST be called from the follower's address, never the source's owner/operators.
-- **Must resolve in this phase**: the `clientAddresses[]` allowlist strategy for `getSummary()` — there is no global trust score. Decide: (a) UI curates which followers count, or (b) compute weighting client-side.
+- Use canonical Mantle ERC-8004 deployments only (DEC-004 — do NOT redeploy). Identity 147 is already minted + owned (Phase 1) — REUSE, do NOT re-mint.
+- Implement only the DEC-005 minimum surface: ReputationRegistry `giveFeedback` / `getSummary`. No ValidationRegistry in v1.
+- **Self-feedback is impossible by construction** (DEC-004 gotcha): `giveFeedback` MUST be called from the follower's address, never the source's owner/operators.
+- **clientAddresses[] allowlist RESOLVED** (research-verified): pass `FollowRegistry.followersOf(147)` — an empty array REVERTS `"clientAddresses required"`. `getSummary` returns the MEAN (sum/count), not a sum.
 **Success Criteria** (what must be TRUE):
-  1. Each source agent has an ERC-8004 `agentId` minted against canonical Mantle IdentityRegistry; `ownerOf(agentId) == sourceOwner` gates source-side writes. *(REQ-04, REQ-01)*
-  2. On every settled mirrored trade, the follower's address calls `giveFeedback(sourceAgentId, pnlBps, 4, "copy-trade", "settled", ...)` — source operators cannot self-feedback. *(REQ-04)*
-  3. A `clientAddresses[]` allowlist strategy is chosen, documented in `.planning/`, and used by `getSummary()` calls from the UI read path. *(REQ-04)*
+  1. Each source agent has an ERC-8004 `agentId` minted against canonical Mantle IdentityRegistry; `ownerOf(agentId) == sourceOwner` gates source-side writes. *(REQ-04, REQ-01)* — already satisfied (147 minted Phase 1); Phase 3 asserts it.
+  2. On every settled mirrored trade, the follower's address calls `giveFeedback(147, pnlBps, 4, "copy-trade", "settled", ...)` — source operators cannot self-feedback. *(REQ-04)*
+  3. A `clientAddresses[]` allowlist strategy is chosen, documented in `.planning/`, and used by `getSummary()` calls from the read path. *(REQ-04)*
   4. The agent card and leaderboard can read portable reputation via `getSummary()` and render it as a portable credential. *(REQ-04, REQ-07 / REQ-08 read paths)*
 **Deliverables**:
-- ERC-8004 identity minting wired into `SourceRegistry.registerSource`
-- Settlement path in `FollowRegistry` / mirror engine that calls `giveFeedback` from the follower's address on every settled trade
+- ReputationRegistry ABI + follower signing triple in the chain layer
+- Follower-signed `giveFeedback` settlement path (extended reconciler cost-basis + realized pnlBps + idempotency guard + feedbackURI/Hash)
 - `clientAddresses[]` allowlist decision recorded as an inline ADR in `.planning/`
-- `getSummary()` read helpers consumed by the frontend
+- `getReputationSummary()` read helper consumed by the frontend (Phase 4)
 **Contingency annotations**:
-- **Scope cut line #2** (PRIMARY contingency, applied first under time pressure): drop the live reputation accrual loop. Present reputation as a designed view backed by on-chain performance — i.e., the UI shows reputation surfaces but they read from `SourceRegistry.performance` rather than from a live `giveFeedback` loop. The ERC-8004 identity mint should still happen (it's cheap and on the verifiability story) but per-trade feedback can be deferred.
+- **Scope cut line #2** (PRIMARY contingency, applied first under time pressure): drop the live reputation accrual loop. Present reputation as a designed view backed by on-chain performance. **NOT taken by user decision (D-70)** — the full live loop is in scope.
 - If this entire phase is dropped, REQ-04 collapses to "agents have ERC-8004 identities minted; reputation surface is designed".
-**Plans**: TBD
+**Plans**: 6 plans across 4 waves
+- [ ] 03-01-PLAN.md — Wave-0 RED test scaffolds: feedback/reputation/feedbackGuard specs + reconcile.test extension (Wave 1)
+- [ ] 03-02-PLAN.md — Chain foundation: reputationRegistryAbi + follower signing triple + addresses.json + clientAddresses ADR (Wave 1)
+- [ ] 03-03-PLAN.md — Pure GREEN: realizedPnlBps (signed, weighted-entry) + persisted idempotency guard (Wave 2)
+- [ ] 03-04-PLAN.md — reputation.ts: feedbackHash + follower-signed giveFeedback + getReputationSummary read-helper (Wave 2)
+- [ ] 03-05-PLAN.md — Extend classifyFollowerSwaps for weighted cost-basis + realized records (Wave 3)
+- [ ] 03-06-PLAN.md — Live runbook giveFeedback.ts (--summary/--verify) + multi-follower on-chain gate + ADR finalize (Wave 4, checkpointed)
 **UI hint**: no
 
 ### Phase 4: Frontend wire-up + share card
@@ -228,7 +234,7 @@
 | 0. Lock | 5/5 | Complete | 2026-06-08 |
 | 1. Source + signals | 6/6 | Complete (D-40 gate passed; VPS deferred) | 2026-06-11 |
 | 2. Mirror execution | 7/7 | Complete    | 2026-06-12 |
-| 3. ERC-8004 + reputation | 0/0 | Not planned | - |
+| 3. ERC-8004 + reputation | 0/6 | Planned (6 plans, 4 waves) | - |
 | 4. Frontend wire-up + share card | 0/0 | Not planned | - |
 | 5. Ship | 0/0 | Not planned | - |
 
