@@ -8,7 +8,9 @@ import { Portfolio } from './portfolio.jsx';
 import { CardStudio } from './studio.jsx';
 import { FollowFlow } from './follow.jsx';
 import { ShareModal } from './share.jsx';
-import { AGENT_BY_ID, USER_FOLLOWS, WALLET } from './data.jsx';
+import { USER_FOLLOWS } from './data.jsx';
+import { ConnectButton } from './chain/ConnectButton.tsx';
+import { useSequaLive } from './chain/SequaLive.tsx';
 
 function ThemeToggle({ theme, setTheme }){
   const isDark=theme==="dark";
@@ -66,12 +68,8 @@ function Masthead({ view, setView, theme, setTheme, followCount }){
         <div style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:16}} className="mast-right">
           {/* theme toggle */}
           <ThemeToggle theme={theme} setTheme={setTheme}/>
-          {/* wallet */}
-          <div className="mono wallet-pill" style={{display:"flex",alignItems:"center",gap:8,border:"2px solid var(--ink)",borderRadius:99,
-            padding:"8px 16px",fontSize:12.5,fontWeight:600,background:"var(--lime)",color:"var(--on-lime)"}}>
-            <span style={{width:7,height:7,borderRadius:9,background:"var(--up)"}}/>
-            {WALLET.addr}
-          </div>
+          {/* wallet — live injected connector (Mantle Sepolia) */}
+          <ConnectButton/>
         </div>
       </div>
     </header>
@@ -79,6 +77,7 @@ function Masthead({ view, setView, theme, setTheme, followCount }){
 }
 
 export function App(){
+  const { agentById } = useSequaLive();
   const [view,setView]=useState("leaderboard");
   const [activeId,setActiveId]=useState(null);
   const [variant,setVariant]=useState("foil");
@@ -103,13 +102,13 @@ export function App(){
 
   const openAgent=id=>{ setActiveId(id); setView("agent"); window.scrollTo(0,0); };
   const goView=v=>{ setView(v); window.scrollTo(0,0); };
-  const startFollow=id=>setFlowAgent(AGENT_BY_ID[id]);
+  const startFollow=id=>setFlowAgent(agentById(id));
   const confirmFollow=f=>{
     setFollows(prev=> prev.some(x=>x.id===f.id)?prev:[...prev,{...f, pnl:0, pnlPct:0, since:"just now", trades:0}]);
   };
   const unfollow=id=>setFollows(prev=>prev.filter(x=>x.id!==id));
 
-  const active = activeId? AGENT_BY_ID[activeId] : null;
+  const active = activeId? agentById(activeId) : null;
 
   return (
     <div style={{minHeight:"100vh",background:"var(--paper)",color:"var(--ink)"}} key={booted?"on":"off"}>
@@ -117,9 +116,9 @@ export function App(){
       <main className={booted?"":"pre-boot"}>
         {view==="leaderboard" && <Leaderboard follows={follows} onOpen={openAgent} onFollow={startFollow} loaded={booted}/>}
         {view==="agent" && active && <AgentProfile a={active} variant={variant} follows={follows}
-          onBack={()=>goView("leaderboard")} onFollow={startFollow} onShare={id=>setShareAgent(AGENT_BY_ID[id])}/>}
+          onBack={()=>goView("leaderboard")} onFollow={startFollow} onShare={id=>setShareAgent(agentById(id))}/>}
         {view==="portfolio" && <Portfolio follows={follows} onOpen={openAgent} onUnfollow={unfollow}
-          onBrowse={()=>goView("leaderboard")} onShare={id=>setShareAgent(AGENT_BY_ID[id])}/>}
+          onBrowse={()=>goView("leaderboard")} onShare={id=>setShareAgent(agentById(id))}/>}
         {view==="studio" && <CardStudio variant={variant} setVariant={setVariant}/>}
       </main>
 

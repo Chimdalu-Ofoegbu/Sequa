@@ -7,6 +7,8 @@ import { useState, useEffect } from 'react';
 import { Term, CountUp, Avatar, VerifiedBadge, TierChip } from './components.jsx';
 import { PerformanceCard } from './cards.jsx';
 import { AGENTS, WALLET } from './data.jsx';
+import { explorerAddress } from './chain/addresses.ts';
+import { shortAddr } from './chain/useSequaAgent.ts';
 
 /* ---------- ERC-8004 reputation as a portable credential ---------- */
 export function RepCredential({ a }){
@@ -212,12 +214,117 @@ export function ReconcileModal({ a, onClose }){
   );
 }
 
+/* ---------- LIVE on-chain panel — only for the real agent (147) ---------- */
+function AddrRow({ label, addr }){
+  if(!addr) return (
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"9px 0",borderTop:"1px solid var(--line)"}}>
+      <span className="kicker" style={{fontSize:9.5}}>{label}</span>
+      <span className="mono" style={{fontSize:11.5,color:"var(--ink-4)"}}>unavailable</span>
+    </div>
+  );
+  return (
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:"9px 0",borderTop:"1px solid var(--line)"}}>
+      <span className="kicker" style={{fontSize:9.5}}>{label}</span>
+      <a href={explorerAddress(addr)} target="_blank" rel="noopener noreferrer" className="mono"
+        style={{fontSize:11.5,color:"var(--ink-2)",borderBottom:"1px dotted var(--ink-4)",whiteSpace:"nowrap"}}
+        title={addr}>{shortAddr(addr)} ↗</a>
+    </div>
+  );
+}
+
+export function LiveOnChainPanel({ a }){
+  const repCount = Number(a.reputation.count);
+  const hasRep = repCount > 0;
+  // SIGNED mean realized return in bps at decimals=4 → percent = Number(bps)/100. BigInt → Number is
+  // precision-safe here (the bps value is clamped on-chain to a tiny band). 0.0% honestly until first point.
+  const meanPct = hasRep ? Number(a.reputation.meanPnlBps)/100 : 0;
+  const lastSignal = a.lastSignalAt > 0n
+    ? new Date(Number(a.lastSignalAt)*1000).toLocaleString()
+    : "—";
+  return (
+    <div style={{border:"2px solid var(--ink)",borderRadius:16,overflow:"hidden",background:"var(--card-paper)"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"13px 18px",
+        borderBottom:"2px solid var(--ink)",background:"var(--lime)"}}>
+        <span className="mono" style={{fontSize:12,letterSpacing:".14em",fontWeight:700,color:"var(--on-lime)",display:"flex",alignItems:"center",gap:8}}>
+          <span style={{width:7,height:7,borderRadius:9,background:"var(--on-lime)"}} className="blink"/>
+          LIVE · ON-CHAIN · AGENT #{a.onChainAgentId}
+        </span>
+        <span className="mono" style={{fontSize:10.5,color:"var(--on-lime)",opacity:.8}}>Mantle Sepolia · 5003</span>
+      </div>
+
+      <div style={{padding:"18px"}}>
+        {/* reputation headline */}
+        <div className="kicker" style={{fontSize:9.5,marginBottom:8}}>
+          <Term k="ERC-8004">ERC-8004</Term> REPUTATION · VERIFIED ON-CHAIN
+        </div>
+        {a.loading ? (
+          <div className="mono blink" style={{fontSize:13,color:"var(--ink-3)",padding:"10px 0"}}>reading reputation from chain…</div>
+        ) : a.reputationError ? (
+          <div className="mono" style={{fontSize:12.5,color:"var(--ink-3)",padding:"10px 12px",background:"var(--paper-2)",borderRadius:8}}>
+            Reputation read unavailable right now (RPC). The agent is live — try again shortly.
+          </div>
+        ) : hasRep ? (
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+            <div style={{border:"1px solid var(--line)",borderRadius:12,padding:"14px 15px"}}>
+              <div className="kicker" style={{fontSize:9}}>AVG REALIZED RETURN</div>
+              <div className="mono tnum" style={{fontFamily:"var(--font-display)",fontWeight:700,fontSize:26,marginTop:5,
+                color:meanPct>=0?"var(--up)":"var(--down)",letterSpacing:"-.02em"}}>
+                {meanPct>=0?"+":"−"}{Math.abs(meanPct).toFixed(1)}%
+              </div>
+              <div className="mono" style={{fontSize:10,color:"var(--ink-3)",marginTop:3}}>mean across followers</div>
+            </div>
+            <div style={{border:"1px solid var(--line)",borderRadius:12,padding:"14px 15px"}}>
+              <div className="kicker" style={{fontSize:9}}>SETTLED FEEDBACK</div>
+              <div className="mono tnum" style={{fontFamily:"var(--font-display)",fontWeight:700,fontSize:26,marginTop:5,letterSpacing:"-.02em"}}>
+                {repCount}
+              </div>
+              <div className="mono" style={{fontSize:10,color:"var(--ink-3)",marginTop:3}}>follower attestations</div>
+            </div>
+          </div>
+        ) : (
+          <div className="mono" style={{fontSize:12.5,color:"var(--ink-2)",padding:"11px 13px",background:"var(--paper-2)",borderRadius:10,lineHeight:1.5}}>
+            <b style={{color:"var(--ink)"}}>Awaiting first settled feedback.</b> No follower has settled a mirrored round-trip yet, so the ERC-8004 average is honestly empty — the agent is building its verified record live.
+          </div>
+        )}
+        <p className="mono" style={{fontSize:10.5,color:"var(--ink-3)",margin:"10px 0 0",lineHeight:1.5}}>
+          Avg realized return across followers — verified on-chain via ERC-8004 getSummary(copy-trade · settled). Not marketing math.
+        </p>
+
+        {/* track record from SourceRegistry */}
+        <div className="kicker" style={{fontSize:9.5,margin:"20px 0 8px"}}>LIVE TRACK RECORD · SOURCE REGISTRY</div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+          <div style={{border:"1px solid var(--line)",borderRadius:12,padding:"14px 15px"}}>
+            <div className="kicker" style={{fontSize:9}}>SIGNALS RECORDED</div>
+            <div className="mono tnum" style={{fontFamily:"var(--font-display)",fontWeight:700,fontSize:26,marginTop:5,letterSpacing:"-.02em"}}>
+              {a.loading?"…":Number(a.signalCount).toLocaleString()}
+            </div>
+          </div>
+          <div style={{border:"1px solid var(--line)",borderRadius:12,padding:"14px 15px"}}>
+            <div className="kicker" style={{fontSize:9}}>FOLLOWERS</div>
+            <div className="mono tnum" style={{fontFamily:"var(--font-display)",fontWeight:700,fontSize:26,marginTop:5,letterSpacing:"-.02em"}}>
+              {a.loading?"…":a.followerCount.toLocaleString()}
+            </div>
+          </div>
+        </div>
+        <div className="mono" style={{fontSize:10.5,color:"var(--ink-3)",marginTop:8}}>Last signal: {lastSignal}</div>
+
+        {/* on-chain identity */}
+        <div className="kicker" style={{fontSize:9.5,margin:"20px 0 2px"}}>ON-CHAIN IDENTITY · MANTLESCAN ↗</div>
+        <AddrRow label="AGENT WALLET" addr={a.agentWallet}/>
+        <AddrRow label="OWNER / OPERATOR" addr={a.owner}/>
+      </div>
+    </div>
+  );
+}
+
 /* ---------- the profile screen ---------- */
 export function AgentProfile({ a, variant, follows, onBack, onFollow, onShare }){
   const [reconcile,setReconcile]=useState(false);
+  const isLive = a.live === true;
   const following = follows.find(f=>f.id===a.id);
   const f = following || { capital:1000, riskCap:25 };
-  const rank = AGENTS.slice().sort((x,y)=>y.ret-x.ret).findIndex(z=>z.id===a.id)+1;
+  // The live agent isn't in the mock AGENTS[] (rank 0 → the card treats it as featured, not ranked).
+  const rank = isLive ? 0 : AGENTS.slice().sort((x,y)=>y.ret-x.ret).findIndex(z=>z.id===a.id)+1;
   return (
     <div style={{maxWidth:1200,margin:"0 auto",padding:"0 32px 100px"}}>
       <button onClick={onBack} className="rise mono" style={{display:"inline-flex",alignItems:"center",gap:8,margin:"26px 0 22px",whiteSpace:"nowrap",
@@ -258,6 +365,9 @@ export function AgentProfile({ a, variant, follows, onBack, onFollow, onShare })
             </div>
           </div>
 
+          {/* LIVE on-chain panel — only the real agent (147) */}
+          {isLive && <div className="rise"><LiveOnChainPanel a={a}/></div>}
+
           {/* plain-language strategy */}
           <div className="rise">
             <div className="kicker">STRATEGY · IN PLAIN LANGUAGE</div>
@@ -271,7 +381,8 @@ export function AgentProfile({ a, variant, follows, onBack, onFollow, onShare })
             </div>
           </div>
 
-          {/* verified track record */}
+          {/* verified track record — mock showcase agents only (the live agent's record is the panel above) */}
+          {!isLive && (
           <div className="rise">
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:14}}>
               <div className="kicker">VERIFIED TRACK RECORD · {a.retWindow}</div>
@@ -289,6 +400,7 @@ export function AgentProfile({ a, variant, follows, onBack, onFollow, onShare })
               ))}
             </div>
           </div>
+          )}
 
           {/* live mirror */}
           <div className="rise">

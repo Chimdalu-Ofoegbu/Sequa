@@ -1,3 +1,26 @@
+# Sequa — web
+
+Non-custodial copy-trading dapp on Mantle Sepolia (chainId 5003). Vite + React 18.
+
+## Live chain layer (`src/chain/`)
+
+- `addresses.ts` — canonical Mantle Sepolia addresses (copied from repo-root `addresses.json`) + Mantlescan deep-link helpers.
+- `abis.ts` — live-verified ABIs copied verbatim from `agent/src/chain/abis.ts`.
+- `agentId.ts` — the one real agent: `SEQUA_AGENT_ID = 147n`.
+- `wagmi.ts` — wagmi v2 config: chain `mantleSepoliaTestnet`, `injected()` connector (no WalletConnect projectId needed), `http()` transport.
+- `useSequaAgent.ts` — live reads (`followersOf` → `getSummary` with the empty-followers revert guard, `performance`, `ownerOf`, `getAgentWallet`). Returns an `AGENTS[]`-shaped object for agent 147.
+- `SequaLive.tsx` — merges the live agent into the app's agent map (featured on the leaderboard, working profile).
+- `ConnectButton.tsx` — wallet pill (connect / switch-chain / disconnect).
+
+Reads run off the **public RPC** — the live agent hydrates with **no wallet connected**.
+
+### Environment variables (all optional)
+
+- `VITE_MANTLE_SEPOLIA_RPC` — override the default Mantle Sepolia RPC (e.g. a private endpoint on Vercel).
+- `VITE_WALLETCONNECT_PROJECT_ID` — reserved seam for a future WalletConnect connector (not required today).
+
+---
+
 # React + TypeScript + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
