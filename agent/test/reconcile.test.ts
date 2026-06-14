@@ -525,3 +525,159 @@ describe('source-vs-follower classifier (D-60/D-65)', () => {
     expect(report.signals[0]).toMatchObject({ signalId: '14', class: 'skip' });
   });
 });
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════════
+//  EXTENDED CLASSIFIER — REALIZED RECORDS (D-80) — Wave-0 (Phase 3) RED additions.
+//  ─────────────────────────────────────────────────────────────────────────────────────────────
+//  Phase 3 extends `classifyFollowerSwaps` to also emit, per follower, a per-position REALIZED record
+//  on each round-trip CLOSE — { follower, signalId (the close SELL), realizedPnlBps, buyTx, sellTx } —
+//  by tracking the follower's weighted entry cost-basis on the matched BUY and computing exit-vs-entry
+//  on the matched SELL (D-77/D-79/D-80, "extend the reconciler, do NOT build a parallel ledger"). The
+//  `giveFeedback` runbook (03-05/03-03) consumes `report.realized` to fire feedback ONLY on realized
+//  closes (D-72/D-81 — an open BUY with no close produces NO realized record, hence no feedback).
+//
+//  This block is RED by design: the `realized` field (and the realizedPnlBps it carries) lands when
+//  03-05 widens `FollowerReport` + `SettledSwap` (with `amountOut` + `txHash`). The EXISTING buckets
+//  (matched/capped/zero-noop/skip/orphan/mirrored-invalidated) for the SAME fixtures MUST stay byte-
+//  identical to today (the extension is ADDITIVE) — those assertions stay GREEN. Only the new
+//  `report.realized` assertions are RED until 03-05.
+//
+//  WHY LAZY IMPORT (same load-bearing discipline as the 02-02 block above): `classifyFollowerSwaps` is
+//  re-imported via `await import('../scripts/reconcile')` inside each new `it` so a future signature/field
+//  widening never crashes this file's collection and reds the 21 pre-existing tests. The widened
+//  SettledSwap shape (amountOut + txHash) is declared LOCALLY here so the spec parses BEFORE 03-05 widens
+//  the real interface — exactly the "locally-declared fixture shape" discipline FollowerReport uses above.
+// ═════════════════════════════════════════════════════════════════════════════════════════════════
+
+/**
+ * A settled follower swap WIDENED with the exit/entry amount (`amountOut`) and the on-chain `txHash`
+ * — the two fields 03-05 adds to `SettledSwap` so the close can compute exit-vs-entry (realizedPnlBps,
+ * D-77) and the feedbackHash can bind the BUY+SELL tx pair (D-88). Declared locally so this RED spec
+ * parses before 03-05 widens the real interface; the structural shape is what `classifyFollowerSwaps`
+ * will consume.
+ */
+interface RealizedSettledSwap extends SettledSwap {
+  amountOut: bigint;
+  txHash: Hex;
+}
+
+/** One per-position realized record `classifyFollowerSwaps` will emit on a round-trip close (D-80). */
+interface RealizedRecord {
+  follower: Address;
+  signalId: string;
+  realizedPnlBps: bigint;
+  buyTx: Hex;
+  sellTx: Hex;
+}
+
+/** A FollowerReport WIDENED with the realized-records array the 03-05 extension adds (D-80). */
+interface FollowerReportWithRealized extends FollowerReport {
+  realized: RealizedRecord[];
+}
+
+/**
+ * Lazily load the (to-be-extended) `classifyFollowerSwaps`. Dynamic import keeps this file collectible so
+ * the 21 pre-existing tests stay green while the `realized`-field assertions are RED until 03-05 lands.
+ * The widened call signature (richer SettledSwap, FollowerReport with `realized`) is asserted structurally.
+ */
+async function loadRealizedClassifier(): Promise<{
+  classifyFollowerSwaps: (
+    signals: readonly (RecordedSignal & { timestamp?: bigint })[],
+    invalidatedIds: ReadonlySet<string>,
+    swaps: readonly RealizedSettledSwap[],
+    follower: FollowerContext,
+  ) => FollowerReportWithRealized;
+}> {
+  const mod = await import('../scripts/reconcile');
+  return { classifyFollowerSwaps: (mod as Record<string, unknown>).classifyFollowerSwaps as never };
+}
+
+// Two distinct 32-byte tx-hash literals for the BUY (entry) and SELL (close) legs of a round-trip.
+const BUY_TX = ('0x' + 'ab'.repeat(32)) as Hex;
+const SELL_TX = ('0x' + 'cd'.repeat(32)) as Hex;
+
+/** A widened settled swap fixture carrying the exit/entry amount + the on-chain tx hash (D-77/D-88). */
+function rswap(
+  tokenIn: Address,
+  tokenOut: Address,
+  amountIn: bigint,
+  amountOut: bigint,
+  txHash: Hex,
+  swapBlock = 101n,
+): RealizedSettledSwap {
+  return { tokenIn, tokenOut, amountIn, amountOut, txHash, swapBlock };
+}
+
+describe('extended classifier realized records (D-80)', () => {
+  it('emits ONE realized record for a BUY (entry) → SELL (close) round-trip, existing buckets unchanged', async () => {
+    const { classifyFollowerSwaps } = await loadRealizedClassifier(); // RED on `realized` until 03-05
+    const f = follower(FOLLOWER_A, 5_000_000000n, 0n);
+
+    // The follower's BUY is SCALED (D-50): capital 5000 is HALF the 10000 baseline, so a source BUY of
+    // 1000 USDC mirrors to scaleBuyAmount(1000, 5000, 10000) = 500 USDC. So the follower's settled BUY
+    // swap amountIn is 500 USDC (its actual spend = the weighted entry cost-basis, D-77/D-79), receiving
+    // 500 WMNT base. Close SELL: follower flat-sells its 500 WMNT, realizes 550 USDC → exit-vs-entry
+    // (550 vs 500 USDC) = +10.00% = +1000 bps realized (D-77, from the follower's ACTUAL prices).
+    const SCALED_ENTRY = 500_000000n; // scaleBuyAmount(1000_000000n, 5_000_000000n, SOURCE_BASELINE)
+    const buySig = sig('20', USDC, WMNT, 1000_000000n, 100n); // source BUY (USDC in)
+    const sellSig = sig('21', WMNT, USDC, 500n, 102n); // SELL (USDC out) — the close
+    const signals = [buySig, sellSig];
+    const swaps: RealizedSettledSwap[] = [
+      rswap(USDC, WMNT, SCALED_ENTRY, 500n, BUY_TX, 101n), // the entry leg: 500 USDC in → 500 WMNT out
+      rswap(WMNT, USDC, 500n, 550_000000n, SELL_TX, 103n), // the close leg: 500 WMNT in → 550 USDC out
+    ];
+
+    const report = classifyFollowerSwaps(signals, new Set(), swaps, f);
+
+    // EXISTING buckets stay byte-identical (the extension is additive): a matched BUY + a matched SELL.
+    expect(report.matched).toBe(2);
+    expect(report.orphan).toBe(0);
+    expect(report.zeroNoop).toBe(0);
+    expect(report.mirroredInvalidated).toBe(0);
+
+    // NEW (RED until 03-05): exactly one realized record for the closed round-trip, carrying the close
+    // SELL's signalId, a signed realizedPnlBps, and the BUY+SELL tx pair (D-80/D-77/D-88).
+    expect(report.realized).toHaveLength(1);
+    expect(report.realized[0]).toMatchObject({
+      follower: FOLLOWER_A,
+      signalId: '21', // the CLOSE SELL signalId (each realized close maps to one source SELL signal)
+      realizedPnlBps: 1000n, // +10.00% exit-vs-entry (550 vs 500 USDC, the follower's actual amounts)
+      buyTx: BUY_TX,
+      sellTx: SELL_TX,
+    });
+  });
+
+  it('records a NEGATIVE realizedPnlBps on a losing round-trip (D-78 — losers drag the mean down)', async () => {
+    const { classifyFollowerSwaps } = await loadRealizedClassifier(); // RED on `realized` until 03-05
+    const f = follower(FOLLOWER_A, 5_000_000000n, 0n);
+    // Scaled entry 500 USDC (source 1000 × 5000/10000) → exit 475 USDC = -5.00% = -500 bps realized.
+    const SCALED_ENTRY = 500_000000n;
+    const signals = [sig('22', USDC, METH, 1000_000000n, 100n), sig('23', METH, USDC, 300n, 102n)];
+    const swaps: RealizedSettledSwap[] = [
+      rswap(USDC, METH, SCALED_ENTRY, 300n, BUY_TX, 101n), // entry: 500 USDC in → 300 mETH out
+      rswap(METH, USDC, 300n, 475_000000n, SELL_TX, 103n), // close: 300 mETH in → 475 USDC out
+    ];
+
+    const report = classifyFollowerSwaps(signals, new Set(), swaps, f);
+
+    expect(report.realized).toHaveLength(1);
+    expect(report.realized[0]).toMatchObject({ signalId: '23', realizedPnlBps: -500n });
+  });
+
+  it('produces NO realized record for a BUY that is never closed (D-81 unrealized → no feedback)', async () => {
+    const { classifyFollowerSwaps } = await loadRealizedClassifier(); // RED on `realized` until 03-05
+    const f = follower(FOLLOWER_A, 5_000_000000n, 0n);
+    // Only an opening BUY — the position is still open at demo end. No close SELL → no realized record.
+    const SCALED_ENTRY = 500_000000n; // scaleBuyAmount(1000_000000n, 5_000_000000n, SOURCE_BASELINE)
+    const signals = [sig('24', USDC, WMNT, 1000_000000n, 100n)];
+    const swaps: RealizedSettledSwap[] = [rswap(USDC, WMNT, SCALED_ENTRY, 500n, BUY_TX, 101n)];
+
+    const report = classifyFollowerSwaps(signals, new Set(), swaps, f);
+
+    // The BUY still matches (existing bucket unchanged) ...
+    expect(report.matched).toBe(1);
+    expect(report.orphan).toBe(0);
+    // ... but there is NO realized record — unrealized P&L must not accrue feedback (D-81).
+    expect(report.realized).toEqual([]);
+  });
+});
