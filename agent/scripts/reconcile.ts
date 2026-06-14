@@ -825,6 +825,7 @@ async function main(): Promise<void> {
   // source `report` above is unaffected — Phase 4 still reads the same source JSON + table.
   let followerOrphans = 0;
   let followerMirroredInvalidated = 0;
+  let followerRealized = 0; // total realized records across followers (D-80) — surfaced, never gated.
   const followerReports: { follower: Address; report: FollowerReport }[] = [];
   if (addrs.followRegistry) {
     const followRegistry = requireFollowRegistry(addrs);
@@ -840,6 +841,7 @@ async function main(): Promise<void> {
       followerReports.push({ follower: f.address, report: fReport });
       followerOrphans += fReport.orphan;
       followerMirroredInvalidated += fReport.mirroredInvalidated;
+      followerRealized += fReport.realized.length;
 
       // Side-by-side: for each classified signal, show the SOURCE fill vs the deterministically-scaled
       // FOLLOWER fill (the on-camera trust signal, D-50) — the expected scaled amount the engine would size.
@@ -884,13 +886,15 @@ async function main(): Promise<void> {
       console.error({ event: 'reconcile_assert_failed', sourceOrphan: report.orphan, followerOrphan: followerOrphans, note: 'orphans present (D-40/D-65 gate FAILED)' });
       process.exit(1);
     }
-    console.log({ event: 'reconcile_assert_passed', orphan: 0, matched: report.matched, invalidated: report.invalidated, mirroredInvalidated: followerMirroredInvalidated, followers: followerReports.length });
+    console.log({ event: 'reconcile_assert_passed', orphan: 0, matched: report.matched, invalidated: report.invalidated, mirroredInvalidated: followerMirroredInvalidated, realized: followerRealized, followers: followerReports.length });
   }
 }
 
 /** Compact follower-report counts for the JSON line (mirrors the source report shape). */
-function followerCounts(r: FollowerReport): { matched: number; capped: number; zeroNoop: number; skip: number; orphan: number; mirroredInvalidated: number } {
-  return { matched: r.matched, capped: r.capped, zeroNoop: r.zeroNoop, skip: r.skip, orphan: r.orphan, mirroredInvalidated: r.mirroredInvalidated };
+function followerCounts(r: FollowerReport): { matched: number; capped: number; zeroNoop: number; skip: number; orphan: number; mirroredInvalidated: number; realized: number } {
+  // `realized` is a surfaced COUNT only (the records the 03-06 runbook consumes) — like mirroredInvalidated
+  // it never contributes to `orphan` and therefore never affects the D-40/D-65 --assert gate.
+  return { matched: r.matched, capped: r.capped, zeroNoop: r.zeroNoop, skip: r.skip, orphan: r.orphan, mirroredInvalidated: r.mirroredInvalidated, realized: r.realized.length };
 }
 
 // Only run when executed directly (not when imported by the unit test).
