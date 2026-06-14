@@ -28,6 +28,11 @@ import { decodeSignal, matchKey } from '../src/chain/reconcile-shared';
 // baseline arithmetic in this file; the scaler lives in exactly one place, engine/scaling.ts).
 import { scaleBuyAmount } from '../src/engine/scaling';
 import { SOURCE_BASELINE } from '../src/engine/engineConfig';
+// D-80: import the SAME pure signed-bps helper the runbook (03-06) + the D-89 verifier use to compute
+// the realized return on a closed round-trip — NEVER reimplement the (exit - entry)/entry * 10000 math
+// inline here. The bps logic lives in exactly one place, src/engine/feedback.ts (zero local re-definition;
+// this file only imports + calls it).
+import { realizedPnlBps } from '../src/engine/feedback';
 import { isEntry } from '../src/isEntry';
 
 /** The typed SignalRecorded / SignalInvalidated event items (for getLogs `event:`). */
@@ -284,6 +289,29 @@ export interface FollowerContext {
   baseline: bigint;
 }
 
+/**
+ * A per-position REALIZED record (D-79/D-80) — emitted ONCE per matched close SELL, carrying exactly what
+ * the 03-06 giveFeedback runbook + the D-88 feedbackHash need: the close SELL's signalId, the SIGNED
+ * realizedPnlBps (a losing round-trip is NEGATIVE, NO clamp — D-78), and the BUY+SELL tx pair the
+ * feedbackHash commits to. `entryUsdc`/`exitUsdc` are the follower's ACTUAL settled legs (the prorated
+ * weighted entry, D-79) carried for transparency/verification — never source quotes.
+ */
+export interface RealizedRecord {
+  follower: Address;
+  /** the CLOSE SELL signalId — one realized record per closed round-trip (D-73 idempotency key). */
+  signalId: string;
+  /** the SIGNED realized return in bps (imported realizedPnlBps; NEGATIVE on a loss, no clamp — D-78). */
+  realizedPnlBps: bigint;
+  /** the entry (BUY) swap tx hash — the D-88 buyTx the feedbackHash binds. */
+  buyTx: `0x${string}`;
+  /** the close (SELL) swap tx hash — the D-88 sellTx the feedbackHash binds. */
+  sellTx: `0x${string}`;
+  /** the prorated WEIGHTED entry USDC for this close (D-79) — the realizedPnlBps numerator denominator. */
+  entryUsdc: bigint;
+  /** the follower's ACTUAL exit USDC proceeds on this close (the SELL leg's amountOut). */
+  exitUsdc: bigint;
+}
+
 /** The per-follower reconcile report — the Phase-2 analogue of ReconcileReport (D-60/D-65). */
 export interface FollowerReport {
   matched: number;
@@ -297,6 +325,12 @@ export interface FollowerReport {
    * `orphan` and therefore never fails --assert (the race is inherent to the source's 2-tx flow).
    */
   mirroredInvalidated: number;
+  /**
+   * The per-position realized records (D-79/D-80) — one per matched close SELL with a non-zero prior
+   * cost-basis. EMPTY for a BUY-only position (unrealized → no feedback, D-81). The 03-06 runbook fires
+   * one giveFeedback per record; this array NEVER affects the --assert gate (which keys on `orphan` only).
+   */
+  realized: RealizedRecord[];
   signals: { signalId: string; class: SignalClass }[];
 }
 
@@ -370,10 +404,14 @@ export function classifyFollowerSwaps(
   //   - by exact scaled key (tokenIn, tokenOut, amountIn) for the BUY match
   //   - by ordered pair (tokenIn, tokenOut) for the SELL presence check (the amount is the follower's
   //     own balance, not a scaled key)
-  const swapsByKey = new Map<string, { used: boolean }[]>();
-  const swapsByPair = new Map<string, { used: boolean }[]>();
+  // Each slot ALSO remembers its underlying SettledSwap so the matched BUY/SELL branch can read the
+  // follower's REAL settled amountIn/amountOut/txHash for the cost-basis (D-77 — actual execution prices,
+  // not the expected scale). The consumption logic is unchanged; the slot just additionally carries `swap`.
+  type Slot = { used: boolean; swap: SettledSwap };
+  const swapsByKey = new Map<string, Slot[]>();
+  const swapsByPair = new Map<string, Slot[]>();
   for (const s of swaps) {
-    const slot = { used: false };
+    const slot: Slot = { used: false, swap: s };
     const key = matchKey(s.tokenIn, s.tokenOut, s.amountIn);
     (swapsByKey.get(key) ?? swapsByKey.set(key, []).get(key)!).push(slot);
     const pair = `${s.tokenIn.toLowerCase()}:${s.tokenOut.toLowerCase()}`;
@@ -387,6 +425,13 @@ export function classifyFollowerSwaps(
   let skip = 0;
   let orphan = 0;
   let mirroredInvalidated = 0;
+
+  // Per-follower per-base-token WEIGHTED entry cost-basis (D-79), accumulated over matched/capped BUYs and
+  // prorated + decremented on each matched close SELL. Keyed by the lowercased base token (the BUY tokenOut
+  // == the SELL tokenIn). `buyTx` remembers the entry tx hash for the realized record's D-88 buyTx leg.
+  const basis = new Map<string, { entryUsdc: bigint; entryBase: bigint; buyTx: `0x${string}` }>();
+  const realized: RealizedRecord[] = [];
+  const ZERO_HASH = `0x${'0'.repeat(64)}` as const;
 
   /**
    * followerMirrored — did THIS follower actually settle a swap for `sig`? Reuses the same matching keys
@@ -443,6 +488,32 @@ export function classifyFollowerSwaps(
         sellSlot.used = true;
         matched += 1;
         out.push({ signalId: sig.signalId, class: 'matched' });
+
+        // (D-79/D-80) CLOSE: prorate the WEIGHTED entry cost-basis to the base qty sold, compute the
+        // signed realizedPnlBps (IMPORTED — never reimplemented), emit ONE realized record, then DECREMENT
+        // the basis by the closed portion. A SELL with no prior basis (entryBase==0) emits NO record (D-81
+        // unrealized/no-entry → no feedback) and the SELL's own legs are carried only when present (the
+        // pure follower tests use the un-widened swap() fixture with no amountOut/txHash).
+        const baseToken = sig.tokenIn.toLowerCase(); // the base sold (the SELL tokenIn == the BUY tokenOut)
+        const acc = basis.get(baseToken);
+        const baseSold = sellSlot.swap.amountIn; // the follower's ACTUAL base qty sold
+        const exitUsdc = sellSlot.swap.amountOut; // the follower's ACTUAL USDC proceeds (the negative leg)
+        if (acc && acc.entryBase > 0n && exitUsdc !== undefined && baseSold > 0n) {
+          const entryUsdcForPortion = (acc.entryUsdc * baseSold) / acc.entryBase; // weighted, prorated (D-79)
+          const pnl = realizedPnlBps({ entryUsdc: entryUsdcForPortion, exitUsdc }); // imported (D-80)
+          realized.push({
+            follower: follower.address,
+            signalId: sig.signalId, // the CLOSE SELL signalId (D-73)
+            realizedPnlBps: pnl,
+            buyTx: acc.buyTx,
+            sellTx: sellSlot.swap.txHash ?? ZERO_HASH,
+            entryUsdc: entryUsdcForPortion,
+            exitUsdc,
+          });
+          // decrement the basis by the closed portion (a partial close leaves the remainder open, D-79).
+          acc.entryUsdc -= entryUsdcForPortion;
+          acc.entryBase -= baseSold;
+        }
       } else {
         zeroNoop += 1;
         out.push({ signalId: sig.signalId, class: 'zero-noop' });
@@ -463,6 +534,21 @@ export function classifyFollowerSwaps(
     const buySlot = swapsByKey.get(buyKey)?.find((c) => !c.used);
     if (buySlot) {
       buySlot.used = true; // the same slot is shared with swapsByPair → consumed once across both views.
+
+      // (D-79/D-80) ENTRY: accrue the follower's REAL settled entry into the weighted cost-basis for this
+      // base token (the BUY tokenOut). A capped BUY STILL accrues basis — the follower really holds that
+      // base. The cost-basis uses the follower's ACTUAL amountIn (USDC spent) / amountOut (base received),
+      // not the expected scale (D-77). Only widened swaps (rswap fixtures / live fetchOperatorSwaps) carry
+      // amountOut/txHash; the pure follower tests' un-widened swap() fixtures simply never close → no record.
+      const baseToken = sig.tokenOut.toLowerCase();
+      if (buySlot.swap.amountOut !== undefined) {
+        const acc = basis.get(baseToken) ?? { entryUsdc: 0n, entryBase: 0n, buyTx: ZERO_HASH };
+        acc.entryUsdc += buySlot.swap.amountIn; // the follower's ACTUAL USDC spend (the entry cost)
+        acc.entryBase += buySlot.swap.amountOut; // the follower's ACTUAL base received
+        acc.buyTx = buySlot.swap.txHash ?? acc.buyTx; // remember the entry tx for the realized record (D-88)
+        basis.set(baseToken, acc);
+      }
+
       if (expected.capped) {
         capped += 1;
         out.push({ signalId: sig.signalId, class: 'capped' });
@@ -485,7 +571,7 @@ export function classifyFollowerSwaps(
     }
   }
 
-  return { matched, capped, zeroNoop, skip, orphan, mirroredInvalidated, signals: out };
+  return { matched, capped, zeroNoop, skip, orphan, mirroredInvalidated, realized, signals: out };
 }
 
 // ---------------------------------------------------------------------------------------------
