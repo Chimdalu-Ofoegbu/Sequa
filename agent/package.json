@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "agent": "tsx src/index.ts",
     "engine": "tsx scripts/engine.ts",
+    "feedback": "tsx scripts/giveFeedback.ts",
     "reconcile": "tsx scripts/reconcile.ts",
     "noise": "tsx scripts/noiseBot.ts",
     "eval:unit": "vitest run eval/",
