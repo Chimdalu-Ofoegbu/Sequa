@@ -8,3 +8,5 @@ promptfoo-output.*
 coverage/
 engine.cursor.json
 engine.cursor.json.tmp
+feedback-guard.json
+feedback-guard.json.tmp
