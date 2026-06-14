@@ -81,6 +81,12 @@ export interface RuntimeAddresses {
   /** The live FollowRegistry the engine reads for follower discovery (D-55). */
   followRegistry?: Address;
   /**
+   * The canonical, IMMUTABLE ERC-8004 ReputationRegistry (DEC-004) — written in addresses.json by
+   * Plan 03-02. The Phase-3 getSummary read-helper + the follower-signed giveFeedback runbook read it
+   * at runtime via requireReputationRegistry(); never a hard-coded literal in the consuming module (W2).
+   */
+  reputationRegistry?: Address;
+  /**
    * Block the SourceRegistry was deployed in (decimal). The reconciler defaults its `fromBlock` to
    * this so it scans `[deploy, latest]` instead of from genesis — scanning from 0 would make the D-40
    * gate time out on the public Mantle RPC (no registry events exist before this block anyway).
@@ -140,6 +146,9 @@ export function loadAddresses(path: string = addressesJsonPath()): RuntimeAddres
   if (typeof raw.followRegistry === 'string' && raw.followRegistry.length > 0) {
     out.followRegistry = getAddress(raw.followRegistry);
   }
+  if (typeof raw.reputationRegistry === 'string' && raw.reputationRegistry.length > 0) {
+    out.reputationRegistry = getAddress(raw.reputationRegistry);
+  }
   if (raw.sourceRegistryDeployBlock !== undefined && raw.sourceRegistryDeployBlock !== null) {
     const block = Number(raw.sourceRegistryDeployBlock);
     if (Number.isInteger(block) && block >= 0) out.sourceRegistryDeployBlock = block;
@@ -189,6 +198,23 @@ export function requireFollowRegistry(addrs: RuntimeAddresses): Address {
     );
   }
   return addrs.followRegistry;
+}
+
+/**
+ * The canonical ERC-8004 ReputationRegistry address — read at runtime from addresses.json (DEC-004 / W2).
+ * Throws (never falls back to a hard-coded literal) if Plan 03-02 has not written it. The getSummary
+ * read-helper + the follower-signed giveFeedback runbook call this so no registry literal ever appears
+ * in a consuming module — the address lives ONCE in addresses.json (the W2 single source of truth).
+ */
+export function requireReputationRegistry(addrs: RuntimeAddresses): Address {
+  if (!addrs.reputationRegistry) {
+    throw new Error(
+      'addresses.json has no `reputationRegistry` yet — Plan 03-02 writes the canonical ERC-8004 ' +
+        'ReputationRegistry address (DEC-004). The read-helper/runbook reads it at runtime; refusing to ' +
+        'call getSummary/giveFeedback against a hard-coded address (W2).',
+    );
+  }
+  return addrs.reputationRegistry;
 }
 
 /** The ERC-8004 agentId — read at runtime from addresses.json (persisted by registerIdentity.ts). */
@@ -266,5 +292,48 @@ export function makeRelayerWalletClient(
   rpcUrl: string = MANTLE_SEPOLIA_RPC,
 ): WalletClient {
   const account = privateKeyToAccount(privateKey, { nonceManager });
+  return createWalletClient({ account, chain: mantleSepolia, transport: http(rpcUrl) });
+}
+
+// ---------------------------------------------------------------------------------------------
+//  The FOLLOWER signing triple (Phase 3 reputation accrual, D-71/D-74). These sign
+//  ReputationRegistry.giveFeedback so `msg.sender == follower` — the credential's whole trust story
+//  (ERC-8004 attributes feedback to msg.sender; there is no "from" param). The follower is a DISTINCT
+//  signer from the relayer (D-53 one-process-per-key) and the operator/owner — NEVER sign feedback
+//  with the operator/relayer/owner key: the registry reverts "Self-feedback not allowed" because those
+//  are authorized-or-owner of agent 147 (Pitfall 1). The runtime assert (signer ∉ {owner, approved})
+//  lands in the 03-04/03-06 runbook; this layer only constructs the per-follower wallet.
+//
+//  Parameterized by the follower index `n` (there are MULTIPLE distinct demo followers, D-74) — it
+//  reads FOLLOWER_${n}_PRIVATE_KEY, agreeing with setupFollowers.ts's discoverFollowers mapping
+//  (FOLLOWER_n_PRIVATE_KEY ↔ FOLLOWER_n_ADDRESS ↔ the address found in followersOf(147)). The account
+//  carries viem's `nonceManager` so back-to-back giveFeedback txs for one follower sequence without
+//  manual nonce bookkeeping. Module import never reads a secret (lazy — offline gates load this file
+//  without keys present). Keys live ONLY in the gitignored agent/.env (throwaway, gas-only — D-76).
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Read FOLLOWER_${n}_PRIVATE_KEY from the environment, normalizing the 0x prefix. Throws if absent
+ * (D-71/D-76). NEVER logs the key.
+ */
+export function requireFollowerKey(n: number): `0x${string}` {
+  const raw = process.env[`FOLLOWER_${n}_PRIVATE_KEY`];
+  if (!raw) throw new Error(`FOLLOWER_${n}_PRIVATE_KEY not set (gitignored .env, D-71/D-76).`);
+  const hex = raw.startsWith('0x') ? raw : `0x${raw}`;
+  return hex as `0x${string}`;
+}
+
+/** The follower-n account (address + signer) derived from FOLLOWER_${n}_PRIVATE_KEY, with the nonceManager. */
+export function followerAccount(n: number, privateKey: `0x${string}` = requireFollowerKey(n)): Account {
+  return privateKeyToAccount(privateKey, { nonceManager });
+}
+
+/**
+ * A wallet client signing from follower-n's EOA (D-71). The key is read from FOLLOWER_${n}_PRIVATE_KEY
+ * (gitignored .env) ONLY when called — module import never reads secrets. giveFeedback signed by this
+ * client lands on-chain as `msg.sender == follower` (NewFeedback.clientAddress == this address).
+ */
+export function makeFollowerWalletClient(n: number, rpcUrl: string = MANTLE_SEPOLIA_RPC): WalletClient {
+  const account = privateKeyToAccount(requireFollowerKey(n), { nonceManager });
   return createWalletClient({ account, chain: mantleSepolia, transport: http(rpcUrl) });
 }
