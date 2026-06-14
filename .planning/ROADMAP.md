@@ -151,7 +151,7 @@
 **Plans**: 6 plans across 4 waves
 - [x] 03-01-PLAN.md — Wave-0 RED test scaffolds: feedback/reputation/feedbackGuard specs + reconcile.test extension (Wave 1)
 - [x] 03-02-PLAN.md — Chain foundation: reputationRegistryAbi + follower signing triple + addresses.json + clientAddresses ADR (Wave 1)
-- [ ] 03-03-PLAN.md — Pure GREEN: realizedPnlBps (signed, weighted-entry) + persisted idempotency guard (Wave 2)
+- [x] 03-03-PLAN.md — Pure GREEN: realizedPnlBps (signed, weighted-entry) + persisted idempotency guard (Wave 2)
 - [ ] 03-04-PLAN.md — reputation.ts: feedbackHash + follower-signed giveFeedback + getReputationSummary read-helper (Wave 2)
 - [ ] 03-05-PLAN.md — Extend classifyFollowerSwaps for weighted cost-basis + realized records (Wave 3)
 - [ ] 03-06-PLAN.md — Live runbook giveFeedback.ts (--summary/--verify) + multi-follower on-chain gate + ADR finalize (Wave 4, checkpointed)
