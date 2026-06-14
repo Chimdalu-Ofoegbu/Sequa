@@ -2,8 +2,8 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: Executing Phase 03
-last_updated: "2026-06-14T06:03:24.013Z"
+status: Phase 3 code-complete + Phase 4 frontend built — live gate + push pending user review
+last_updated: "2026-06-14T09:05:00.000Z"
 progress:
   total_phases: 6
   completed_phases: 3
@@ -49,10 +49,10 @@ Plan: 5 of 6 complete (next: 03-06)
 |---|---|---|---|
 | 0 | Lock | Complete (2026-06-08) — 5/5 plans, 4/4 waves | Yes |
 | 1 | Source + signals | Complete (2026-06-11) — 6/6 plans, D-40 gate passed (orphan 0); VPS hosting deferred | Yes |
-| 2 | Mirror execution | In progress (6/7 — Wave-0 02-01/02-02 RED scaffolds + Wave-1 02-03 SequaExecutor GREEN + 02-04 engine pure+read foundation GREEN + Wave-2 02-05 dispatch + mirror daemon GREEN + 02-06 SequaExecutor deployed + VERIFIED LIVE on Sepolia `0x802ad7…Ca05a`) | Yes |
-| 3 | ERC-8004 + reputation | Not planned | No (first to cut) |
-| 4 | Frontend wire-up + share card | Not planned | Yes |
-| 5 | Ship | Not planned | Yes |
+| 2 | Mirror execution | Complete (2026-06-12) — 7/7 plans; live 2-follower mirror gate passed (D-65 orphan 0); SequaExecutor `0x802ad7…Ca05a` verified | Yes |
+| 3 | ERC-8004 + reputation | Code-complete (2026-06-14) — 5/6 plans GREEN (169/169 tests); 03-06 runbook built (Task 1); LIVE giveFeedback gate = documented manual step (web/DEPLOY.md §5) | No (first to cut) |
+| 4 | Frontend wire-up + share card | Built (2026-06-14) — `web/` Vite app live-wired (wallet-connect + agent-147 reads + one-tap follow/revoke), WCAG AA, Vercel-ready; built directly via subagents (not formal GSD plans) | Yes |
+| 5 | Ship | Vercel deploy + live-test playbook ready (web/DEPLOY.md); user runs deploy + 2-3 live tests + demo capture | Yes |
 
 ## Performance Metrics
 
