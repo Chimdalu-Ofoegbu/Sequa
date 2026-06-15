@@ -36,7 +36,7 @@ function LbRow({ a, rank, idx, isFollowing, onOpen, onFollow, featured=false }){
       onKeyDown={e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); onOpen(a.id);} }}
       onMouseEnter={()=>setHover(true)} onMouseLeave={()=>setHover(false)}
       aria-label={featured
-        ? `${a.name}, the live on-chain agent, ${a.loading?"loading reputation":"return "+a.ret+" percent"}. Open agent.`
+        ? `${a.name}, the live on-chain agent, ${a.loading?"loading reputation":(!a.reputation||a.reputation.count===0n)?"building its on-chain record":"return "+a.ret+" percent"}. Open agent.`
         : `${a.name}, rank ${rank}, ${t.label} tier, return ${a.ret} percent. Open agent.`}
       style={{animationDelay:(idx*70)+"ms",position:"relative",display:"grid",
         gridTemplateColumns:"48px 1fr 132px 168px 96px 150px",alignItems:"center",gap:16,
@@ -74,7 +74,13 @@ function LbRow({ a, rank, idx, isFollowing, onOpen, onFollow, featured=false }){
       <div className="lb-ret" style={{display:"flex",alignItems:"center",gap:12}}>
         {featured && a.loading
           ? <span className="mono blink" style={{fontSize:13,color:"var(--ink-3)"}}>loading…</span>
-          : <ReturnText value={a.ret} win={a.retWindow} size={19}/>}
+          : featured && (!a.reputation || a.reputation.count === 0n) && !a.reputationError
+            ? <span className="mono" title="Live on-chain — its ERC-8004 return populates after the first settled follower round-trip"
+                style={{display:"inline-flex",alignItems:"baseline",gap:6,whiteSpace:"nowrap"}}>
+                <span style={{fontSize:19,fontWeight:700,color:"var(--ink-3)"}}>—</span>
+                <span style={{fontSize:10,color:"var(--ink-3)",letterSpacing:".1em"}}>BUILDING RECORD</span>
+              </span>
+            : <ReturnText value={a.ret} win={a.retWindow} size={19}/>}
         <Sparkline data={a.spark} w={64} h={26} stroke={a.ret>=0?"var(--up)":"var(--down)"} strokeW={2}/>
       </div>
       {/* followers */}
