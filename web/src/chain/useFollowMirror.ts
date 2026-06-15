@@ -145,27 +145,41 @@ export function useFollowMirror(account: Address | undefined): UseFollowMirror {
         if (!pub) throw new Error('No RPC client for Mantle Sepolia.');
 
         // ---- Idempotency: already actively following (147, executor)? → straight to success. ----
+        // RESILIENT: a read failure (RPC hiccup, or a wrong-chain endpoint returning 0x) must NEVER block
+        // the follow. On any read error we default to "not following" and proceed — the mirror() tx below
+        // reverts AlreadyFollowing if that guess was wrong, which we catch and route to success.
         setProgress((p) => ({ ...p, phase: 'checking', message: 'Checking your position…' }));
-        const state = (await pub.readContract({
-          address: followRegistry,
-          abi: followRegistryAbi,
-          functionName: 'followState',
-          args: [SEQUA_AGENT_ID, account],
-        })) as readonly [bigint, Address, bigint, boolean];
-        const [, stateExecutor, , active] = state;
-        const alreadyActive =
-          active && stateExecutor.toLowerCase() === executor.toLowerCase();
+        let alreadyActive = false;
+        try {
+          const state = (await pub.readContract({
+            address: followRegistry,
+            abi: followRegistryAbi,
+            functionName: 'followState',
+            args: [SEQUA_AGENT_ID, account],
+          })) as readonly [bigint, Address, bigint, boolean];
+          const [, stateExecutor, , active] = state;
+          alreadyActive = active && stateExecutor.toLowerCase() === executor.toLowerCase();
+        } catch {
+          alreadyActive = false; // proceed as a fresh follow; mirror() reconciles if already following
+        }
 
         // ---- Read all 4 allowances; collect the tokens whose allowance < cap (need an approve). ----
+        // RESILIENT: if an allowance read fails, assume 0 (needs approve). An extra approve is harmless
+        // (idempotent on-chain); a blocked read must not abort the flow.
         const toApprove: { token: Address; label: string }[] = [];
         for (const { key, label } of APPROVE_TOKENS) {
           const token = TOKENS[key] as Address;
-          const allowance = (await pub.readContract({
-            address: token,
-            abi: erc20Abi,
-            functionName: 'allowance',
-            args: [account, executor],
-          })) as bigint;
+          let allowance = 0n;
+          try {
+            allowance = (await pub.readContract({
+              address: token,
+              abi: erc20Abi,
+              functionName: 'allowance',
+              args: [account, executor],
+            })) as bigint;
+          } catch {
+            allowance = 0n;
+          }
           if (allowance < cap) toApprove.push({ token, label });
         }
 
@@ -218,15 +232,32 @@ export function useFollowMirror(account: Address | undefined): UseFollowMirror {
             stepTotal,
             alreadyFollowing: false,
           });
-          mirrorHash = await wallet.writeContract({
-            address: followRegistry,
-            abi: followRegistryAbi,
-            functionName: 'mirror',
-            args: [SEQUA_AGENT_ID, cap, executor],
-            account,
-            chain: wallet.chain,
-          });
-          await pub.waitForTransactionReceipt({ hash: mirrorHash });
+          try {
+            mirrorHash = await wallet.writeContract({
+              address: followRegistry,
+              abi: followRegistryAbi,
+              functionName: 'mirror',
+              args: [SEQUA_AGENT_ID, cap, executor],
+              account,
+              chain: wallet.chain,
+            });
+            await pub.waitForTransactionReceipt({ hash: mirrorHash });
+          } catch (err) {
+            // If our (read-derived) "not following" guess was wrong, mirror() reverts AlreadyFollowing.
+            // The approvals already landed, so the mirror IS effectively live — treat as success, not error.
+            const t = `${(err as { shortMessage?: string })?.shortMessage ?? ''} ${(err as { message?: string })?.message ?? ''}`.toLowerCase();
+            if (t.includes('alreadyfollowing') || t.includes('already following')) {
+              setProgress({
+                phase: 'success',
+                message: 'Already following — allowances refreshed, your mirror is live.',
+                stepIndex,
+                stepTotal,
+                alreadyFollowing: true,
+              });
+              return undefined;
+            }
+            throw err; // a real failure — let the outer catch classify it
+          }
         }
 
         setProgress({

@@ -9,13 +9,23 @@
 // present — the structure below leaves a clean seam for it WITHOUT requiring a projectId today.
 
 import { createConfig, http } from 'wagmi';
+import { fallback } from 'viem';
 import { mantleSepoliaTestnet } from 'wagmi/chains';
 import { injected } from 'wagmi/connectors';
 import type { CreateConnectorFn } from 'wagmi';
 
-/** Optional RPC override (e.g. a private/paid Mantle Sepolia endpoint on Vercel). Falls back to the
- *  chain's default public RPC baked into viem's mantleSepoliaTestnet. */
-const RPC_URL = import.meta.env.VITE_MANTLE_SEPOLIA_RPC as string | undefined;
+// RPC transport. The canonical Mantle SEPOLIA (chainId 5003) RPC is ALWAYS the primary so reads can
+// never hit the wrong chain. A wrong RPC — e.g. a Mantle MAINNET endpoint (chainId 5000) — responds
+// 200 but returns 0x for our Sepolia contracts ("contract returned no data"), which silently breaks
+// every read AND the follow flow's followState/allowance checks. An optional VITE_MANTLE_SEPOLIA_RPC
+// is added only as an ADDITIONAL fallback (reached solely if the canonical endpoint is unreachable),
+// NEVER as the primary — so a misconfigured override can no longer take the app down.
+const CANONICAL_SEPOLIA_RPC = 'https://rpc.sepolia.mantle.xyz';
+const RPC_OVERRIDE = (import.meta.env.VITE_MANTLE_SEPOLIA_RPC as string | undefined)?.trim();
+const RPC_URLS = [
+  CANONICAL_SEPOLIA_RPC,
+  ...(RPC_OVERRIDE && RPC_OVERRIDE.startsWith('http') && RPC_OVERRIDE !== CANONICAL_SEPOLIA_RPC ? [RPC_OVERRIDE] : []),
+];
 
 // Connector list. injected() is always present (no config needed). The WalletConnect seam is left as a
 // comment so a later build can add it behind VITE_WALLETCONNECT_PROJECT_ID without touching read paths:
@@ -31,7 +41,7 @@ export const wagmiConfig = createConfig({
   chains: [mantleSepoliaTestnet],
   connectors,
   transports: {
-    [mantleSepoliaTestnet.id]: http(RPC_URL),
+    [mantleSepoliaTestnet.id]: fallback(RPC_URLS.map((url) => http(url))),
   },
   // Avoid auto-reconnect surprises in the demo; the user explicitly clicks Connect.
   ssr: false,
